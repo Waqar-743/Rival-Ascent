@@ -203,7 +203,7 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
           )
         return (
           head('How to play', 'Controls') +
-          `<table><thead><tr><th>Action</th><th>${icon('keys')} Arrows</th><th>WASD</th><th>${icon('pad')} Pad</th><th>P2 Num</th></tr></thead><tbody>${keys.map((r) => '<tr>' + r.map((x) => '<td>' + x + '</td>').join('') + '</tr>').join('')}</tbody></table>
+          `<table><thead><tr><th>Action</th><th>${icon('keys')} Arrows</th><th>WASD</th><th>${icon('pad')} Pad</th><th>P2 Num</th></tr></thead><tbody>${keys.map((r) => '<tr>' + r.slice(0, 5).map((x) => '<td>' + x + '</td>').join('') + '</tr>').join('')}</tbody></table>
  <p>Hold kick and release in green for a Star Strike. Chain three quick strikes for a finisher. Special needs full energy.</p><p>Hold sprint to run, tap to dodge. Guard just before impact to parry. In two players, P1 uses WASD and P2 uses arrows and the number pad.</p><p>Mouse only: click the keys and drag the round stick. Turn on Keep moving to walk while you attack.</p>`
         )
       case 'moves':
