@@ -29,7 +29,7 @@ async function open(size, set = {}, mode = 'training', touch = false) {
 }
 const st = (p) => p.evaluate(() => { const a = __game.match.fighters[0]; return { x: a.pos.x, z: a.pos.z, v: Math.hypot(a.vel.x, a.vel.z), mode: a.mode, attack: a.attack && { ...a.attack }, guard: a.guarding, charge: a.charge, sprint: a.sprinting, g: a.grounded, phase: __game.match.phase } })
 const mid = async (p, q) => { await p.locator(q).first().waitFor({ timeout: 15000 }); const r = await p.locator(q).first().boundingBox(); return r && [r.x + r.width / 2, r.y + r.height / 2, r.width] }
-const calm = async (p) => { await p.evaluate(() => { const m = __game.match; m.clock = 60; for (const f of m.fighters) f.hp = 100 }); await p.waitForFunction(() => { const a = __game.match.fighters[0]; return a.mode === 'free' && a.grounded && Math.hypot(a.vel.x, a.vel.z) < 0.1 }, null, { timeout: 6000 }).catch(() => {}); await p.waitForTimeout(250) }
+const calm = async (p) => { await p.evaluate(() => { const m = __game.match; m.phaseTime = Math.min(m.phaseTime, 5); for (const f of m.fighters) f.hp = 100 }); await p.waitForFunction(() => { const a = __game.match.fighters[0]; return a.mode === 'free' && a.grounded && Math.hypot(a.vel.x, a.vel.z) < 0.1 }, null, { timeout: 6000 }).catch(() => {}); await p.waitForTimeout(250) }
 const watch = (p) => p.evaluate(() => { const s = (window.__seen = new Set()); clearInterval(window.__iv); window.__iv = setInterval(() => { const a = __game.match.fighters[0]; s.add(a.mode); if (a.attack) s.add('atk:' + (a.attack.slot)); if (a.attack?.star) s.add('star'); if (!a.grounded) s.add('air'); if (a.guarding) s.add('guarding'); if (a.sprinting) s.add('sprinting') }, 8) })
 const seen = (p) => p.evaluate(() => [...window.__seen])
 for (const scheme of ['arrows', 'wasd']) {
@@ -93,7 +93,7 @@ for (const [n, size, set, touch] of [['1366', [1366, 768], {}], ['1920', [1920, 
   const p = await open([915, 412], {}, 'versus', true), cdp = await p.context().newCDPSession(p)
   await p.screenshot({ path: `${out}/two.png` })
   const at = async (n, q) => { const r = await p.locator('.duo .touch').nth(n).locator(q).boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2] }
-  await p.evaluate(() => { const s = (window.__two = [new Set(), new Set()]); setInterval(() => { const m = __game.match; m.clock = 60; m.fighters.forEach((f, i) => { f.hp = 100; if (f.attack) s[i].add(f.attack.slot); if (Math.hypot(f.vel.x, f.vel.z) > 0.3) s[i].add('moves') }) }, 8) })
+  await p.evaluate(() => { const s = (window.__two = [new Set(), new Set()]); setInterval(() => { const m = __game.match; m.phaseTime = Math.min(m.phaseTime, 5); m.fighters.forEach((f, i) => { f.hp = 100; if (f.attack) s[i].add(f.attack.slot); if (Math.hypot(f.vel.x, f.vel.z) > 0.3) s[i].add('moves') }) }, 8) })
   const s1 = await at(0, '.stick'), s2 = await at(1, '.stick'), b1 = await at(0, '.punch'), b2 = await at(1, '.kick')
   ok('two halves', s1[0] < 457 && b1[0] < 457 && s2[0] > 457 && b2[0] > 457, [s1[0], b1[0], s2[0], b2[0]].map(Math.round).join())
   const pt = ([x, y], id, dx = 0) => ({ x: x + dx, y, id })
@@ -116,7 +116,7 @@ for (const [n, size, set, touch] of [['1366', [1366, 768], {}], ['1920', [1920, 
   await p.locator('.touch .punch').tap(); await p.waitForTimeout(300); ok('own colour after a tap', before === await look('punch') && before.startsWith('radial-gradient'), await look('punch'))
   const held = { x: s[0] + 40, y: s[1], id: 1 }
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...held, x: s[0] }] }); await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [held] })
-  await p.evaluate(() => { __game.match.fighters[1].hp = 1; __game.match.clock = 0.2; window.__round = __game.match.round })
+  await p.evaluate(() => { __game.match.fighters[1].hp = 0; window.__round = __game.match.round })
   await p.waitForFunction(() => { document.querySelector('[data-id=skip]')?.click(); return __game.match.round > __round && __game.match.phase === 'fight' }, null, { timeout: 60000 }); await p.waitForTimeout(350)
   ok('held stick walks on', (await st(p)).v > 0.2 || (await st(p)).mode !== 'free', JSON.stringify(await st(p)))
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await p.waitForTimeout(500); ok('letting go stops', (await p.evaluate(() => [__game.flow, document.querySelector('.touch .stick i').style.transform].join())).endsWith('translate(0%, 0%)'), await p.evaluate(() => document.querySelector('.touch .stick i').style.transform))
