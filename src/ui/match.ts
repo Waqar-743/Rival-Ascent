@@ -70,7 +70,7 @@ export function makeHud(el: HTMLElement, host: UIHost, pause: () => void) {
     if (specialReady && p.energy >= 100 && !seen.has('special')) {
       current = 'special'
       hint.textContent =
-        'Energy full! Press ' + (pad ? 'LB' : touch ? 'Special' : wasd ? 'U' : 'E') + ' for your special'
+        'Energy full! ' + (touch && !pad ? 'Tap Special' : 'Press ' + (pad ? 'LB' : wasd ? 'U' : 'E') + ' for your special')
     } else if (hits >= 2 && !seen.has('guard')) {
       current = 'guard'
       hint.textContent = 'Tap ' + (pad ? 'RB' : touch ? 'Guard' : 'Space') + ' just before impact to parry'
