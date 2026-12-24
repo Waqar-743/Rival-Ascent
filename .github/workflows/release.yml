@@ -1,0 +1,16 @@
+# A tag such as v1.1.0 publishes the finished files that lie on the "downloads" branch.
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: downloads }
+      - run: gh release create "$GITHUB_REF_NAME" *.apk *.html --repo "$GITHUB_REPOSITORY" --title "Rival Ascent ${GITHUB_REF_NAME#v}" --notes-file notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}
