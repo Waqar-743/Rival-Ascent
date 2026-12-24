@@ -12,7 +12,20 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   const target = new T.WebGLRenderTarget(1, 1, {
     depthTexture: new T.DepthTexture(1, 1),
     colorSpace: T.SRGBColorSpace,
+    resolveDepthBuffer: false,
   })
+  /** The smooth-edged picture keeps its depth apart. Copying both in one go gives a black screen on some Android graphics
+   *  drivers, and only the soft background of the films needs the depth at all. */
+  function copyDepth() {
+    const { __webglMultisampledFramebuffer: from, __webglFramebuffer: to } = renderer.properties.get(target) as Record<string, WebGLFramebuffer>
+    if (!target.samples || !from) return
+    const gl = renderer.getContext() as WebGL2RenderingContext, { width: w, height: h } = target
+    renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, from)
+    renderer.state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, to)
+    gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.DEPTH_BUFFER_BIT, gl.NEAREST)
+    renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, null)
+    renderer.state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null)
+  }
   // a quarter-size copy (and ever smaller ones) for everything soft; from it the glow around bright things, on an even smaller picture
   const copy = new T.WebGLRenderTarget(1, 1, { depthBuffer: false, colorSpace: T.SRGBColorSpace, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter }),
     glow = new T.WebGLRenderTarget(1, 1, { depthBuffer: false, colorSpace: T.SRGBColorSpace })
@@ -219,6 +232,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       renderer.setRenderTarget(post ? target : null)
       renderer.render(scene, camera)
       if (post) {
+        if (fx.aperture) copyDepth()
         u.lens.value.set(camera.near, camera.far, fx.focus, fx.aperture)
         u.grade.value.set(fx.letterbox, fx.fade, fx.saturation, fx.flash)
         u.blur.value = fx.radialBlur
