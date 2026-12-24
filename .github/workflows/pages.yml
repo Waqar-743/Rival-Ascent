@@ -1,0 +1,36 @@
+# Publishes the web game at https://waqar-743.github.io/Rival-Ascent/ whenever something in it changes.
+# The branch "gh-pages" always holds one commit with the finished files.
+name: pages
+on:
+  push:
+    branches: [main]
+    paths: ['src/**', 'public/**', 'index.html', 'vite.config.ts', 'package-lock.json', 'tools/singlefile.mjs', 'tools/sw.js', '.github/workflows/pages.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: pages
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Publish
+        run: |
+          touch dist/.nojekyll
+          git config user.name "$(git log -1 --format=%an)"
+          git config user.email "$(git log -1 --format=%ae)"
+          git --work-tree=dist add --all --force
+          page=$(git commit-tree "$(git write-tree)" -m "Publish the game page")
+          git push --force origin "$page:refs/heads/gh-pages"
+      - name: Wait until the page shows this version
+        run: |
+          for i in $(seq 60); do
+            curl -s "https://waqar-743.github.io/Rival-Ascent/sw.js?$i" | cmp -s - dist/sw.js && exit 0
+            sleep 10
+          done
+          exit 1
