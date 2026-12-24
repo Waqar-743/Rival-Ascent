@@ -1,0 +1,338 @@
+/** Wires the modules together: boot, menus, match flow, the frame loop. */
+import { STEP, type ArenaId, type ArenaView, type Difficulty, type FighterId, type FighterView, type GameEvent, type Match, type MatchConfig, type ResultInfo, type Settings } from './contract'
+import { ARENA_ORDER, ladderRivals, FIGHTERS } from './data'
+import { createStage } from './render'
+import { loadArena } from './arena'
+import { loadFighter } from './fighters'
+import { createMatch } from './sim'
+import { createInput } from './sim/input'
+import { createDirector } from './cine'
+import { createAudio } from './audio'
+import { createUI } from './ui'
+import { inApp } from './device'
+
+type Flow = 'boot' | 'title' | 'menu' | 'loading' | 'walkout' | 'match' | 'ko' | 'replay' | 'victory' | 'result'
+type Start = { mode: 'ladder' | 'single' | 'versus' | 'training'; player: FighterId; rival: FighterId; arena: ArenaId; difficulty: Difficulty }
+
+const SAVE = 'rival-ascent:settings'
+const settings: Settings = {
+  quality: 'auto', master: 0.9, music: 0.6, sfx: 0.9, voice: 1, scheme: 'arrows', captions: true, shake: 1,
+  reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches, leftHanded: false, onScreen: true,
+}
+try {
+  // Only accept values of the right type and range; anything else keeps its default.
+  const saved = JSON.parse(localStorage.getItem(SAVE) ?? '{}') as Record<string, unknown>
+  const allowed: Record<string, unknown[]> = { quality: ['auto', 'low', 'medium', 'high'], scheme: ['arrows', 'wasd'] }
+  const target = settings as unknown as Record<string, unknown>
+  for (const key of Object.keys(settings)) {
+    const v = saved?.[key]
+    const ok = allowed[key] ? allowed[key].includes(v) : typeof v === 'number' ? Number.isFinite(v) && v >= 0 && v <= 1 : true
+    if (typeof v === typeof target[key] && ok) target[key] = v
+  }
+} catch { /* storage blocked or corrupt */ }
+
+const stage = createStage(document.getElementById('view') as HTMLCanvasElement)
+stage.restored = () => guard(async () => arena?.refresh())
+const input = createInput(window)
+const director = createDirector(stage)
+const audio = createAudio()
+
+let flow: Flow = 'boot'
+let paused = false
+let arena: ArenaView | null = null
+let views: FighterView[] = []
+let match: Match | null = null
+let config: MatchConfig | null = null
+let current: Start | null = null
+let ladder: { index: number; rivals: FighterId[]; arena: number } | null = null
+let stats = freshStats()
+let accumulator = 0
+let excitement = 0
+let clock = 0
+let koTimer = 0
+let ticket = 0 // cancels stale async scene changes
+
+function freshStats() { return { damage: 0, bestCombo: 0, stars: 0, parries: 0, seconds: 0 } }
+
+/* ───────── scene ownership ───────── */
+async function setArena(id: ArenaId, mine: number) {
+  if (arena?.def.id === id) return true
+  const next = await loadArena(id, stage)
+  if (mine !== ticket) { next.dispose(); return false }
+  if (arena) { stage.scene.remove(arena.group); arena.dispose() }
+  arena = next
+  if (!next.group.parent) stage.scene.add(next.group)
+  return true
+}
+function dropViews() {
+  for (const v of views) { stage.scene.remove(v.root); v.dispose() }
+  views = []
+}
+async function setFighters(ids: FighterId[], mine: number) {
+  const next = await Promise.all(ids.map((id, i) => loadFighter(id, { variant: i > 0 && ids[0] === id ? 1 : 0 })))
+  if (mine !== ticket) { next.forEach((v) => v.dispose()); return false }
+  dropViews()
+  views = next
+  for (const v of views) stage.scene.add(v.root)
+  return true
+}
+
+/* ───────── menus ───────── */
+const ui = createUI(document.getElementById('ui')!, {
+  settings, input,
+  settingsChanged: applySettings,
+  sound: (s) => audio.ui(s),
+  enter() {
+    void audio.unlock()
+    audio.setMusic('title')
+    flow = 'menu'
+    ui.show('menu')
+  },
+  previewFighter(id) {
+    if (flow !== 'menu') return
+    audio.setMusic('select')
+    const mine = ++ticket
+    void guard(async () => {
+      if (views.length !== 1 || views[0].id !== id) if (!(await setFighters([id], mine))) return
+      director.startSelect(views[0])
+      audio.announce('name', id)
+    })
+  },
+  previewArena(id) {
+    if (flow !== 'menu') return
+    const mine = ++ticket
+    void guard(async () => {
+      if (!(await setArena(id, mine))) return
+      if (views[0]) (director.startArena ?? director.startTitle).call(director, views[0], arena!)
+    })
+  },
+  start(cfg) {
+    ladder = cfg.mode === 'ladder' ? { index: 0, rivals: ladderRivals(cfg.player), arena: ARENA_ORDER.indexOf(cfg.arena) } : null
+    begin(cfg)
+  },
+  pause(on) {
+    if (flow !== 'match') return
+    paused = on
+    input.clear()
+    if (on && match) for (const side of [0, 1] as const) audio.event({ type: 'chargeCancel', side }, match.state)
+  },
+  rematch() { if (current) begin(current) },
+  next() {
+    if (!ladder || !current) return
+    ladder.index++
+    begin(current)
+  },
+  quit() { toMenu() },
+  skip() { director.skip() },
+  fullscreen() {
+    if (document.fullscreenElement) void document.exitFullscreen()
+    else void document.documentElement.requestFullscreen?.().catch(() => {})
+  },
+})
+
+function applySettings() {
+  stage.setQuality(settings.quality)
+  Object.assign(audio.volumes, { master: settings.master, music: settings.music, sfx: settings.sfx, voice: settings.voice })
+  input.scheme = settings.scheme
+  director.shakeScale = settings.shake
+  director.reducedMotion = settings.reducedMotion
+  try { localStorage.setItem(SAVE, JSON.stringify(settings)) } catch { /* fine */ }
+}
+
+async function guard(job: () => Promise<void>) {
+  try { await job() } catch (e) {
+    console.error(e)
+    ui.subtitle('Something failed to load. Check the files are complete and try again.')
+    if (flow === 'loading') toMenu()
+  }
+}
+
+function toMenu() {
+  const mine = ++ticket
+  match = null; config = null; paused = false; ladder = null
+  flow = 'menu'
+  audio.setTimeScale(1)
+  audio.setMusic('title')
+  ui.subtitle(null)
+  ui.show('menu')
+  void guard(async () => {
+    if (views.length !== 1 && !(await setFighters([current?.player ?? 'ember'], mine))) return
+    if (mine === ticket && arena) director.startTitle(views[0], arena)
+  })
+}
+
+/* ───────── match flow ───────── */
+function begin(cfg: Start) {
+  current = cfg
+  const rival = ladder ? ladder.rivals[ladder.index] : cfg.rival
+  const place = ladder ? ARENA_ORDER[(ladder.arena + ladder.index) % ARENA_ORDER.length] : cfg.arena
+  config = {
+    fighters: [cfg.player, rival], arena: place,
+    difficulty: ladder ? (Math.min(4, cfg.difficulty + (ladder.index === 3 ? 1 : 0)) as Difficulty) : cfg.difficulty,
+    target: 2, roundSeconds: 60,
+    mode: cfg.mode === 'versus' ? 'versus' : cfg.mode === 'training' ? 'training' : 'cpu',
+    seed: (Date.now() ^ (Math.random() * 1e9)) >>> 0,
+  }
+  flow = 'loading'
+  match = null; paused = false
+  ui.subtitle(null)
+  ui.show('loading'); ui.progress(0.15)
+  const mine = ++ticket
+  void guard(async () => {
+    if (!(await setFighters([cfg.player, rival], mine))) return
+    ui.progress(0.55)
+    if (!(await setArena(place, mine))) return
+    ui.progress(1)
+    stats = freshStats(); excitement = 0.3
+    // Compile everything now so the first punch never hitches.
+    await stage.warm()
+    if (mine !== ticket) return
+    if (cfg.mode === 'training') return startFight()
+    flow = 'walkout'
+    director.startWalkout(views[0], views[1], arena!)
+    audio.setMusic('walkout', place)
+    audio.announce('versus', rival)
+    ui.show('film')
+  })
+}
+function startFight() {
+  match = createMatch(config!)
+  accumulator = 0; koTimer = 0
+  input.clear()
+  input.versus = config!.mode === 'versus'
+  flow = 'match'
+  director.startMatch(views[0], views[1], arena!)
+  audio.setMusic('fight', config!.arena)
+  ui.film(null, 'walkout')
+  ui.show('match')
+}
+function showResult() {
+  const m = match!.state
+  const won = m.winner === 0
+  flow = 'result'
+  audio.setTimeScale(1)
+  audio.setMusic(won ? 'victory' : 'defeat')
+  audio.announce(won ? 'victory' : 'defeat')
+  const info: ResultInfo = {
+    won, player: config!.fighters[0], rival: config!.fighters[1], score: [...m.wins], mode: current!.mode,
+    ladder: ladder ? { index: ladder.index, rivals: ladder.rivals, cleared: won && ladder.index === ladder.rivals.length - 1 } : null,
+    stats: { ...stats },
+  }
+  ui.film(null, 'victory')
+  ui.result(info)
+  ui.show('result')
+}
+
+function onEvent(e: GameEvent) {
+  director.event(e)
+  audio.event(e, match!.state)
+  ui.event(e, match!.state)
+  if (e.type === 'hit') {
+    excitement = Math.min(1, excitement + 0.08 + e.damage / 120)
+    if (e.side === 0) {
+      stats.damage += e.damage
+      stats.bestCombo = Math.max(stats.bestCombo, e.combo)
+      if (e.star) stats.stars++
+    }
+    if (e.damage > 10) input.rumble(Math.min(1, e.damage / 30), 0.12)
+  } else if (e.type === 'parry') {
+    if (e.side === 0) stats.parries++
+    excitement = Math.min(1, excitement + 0.2)
+  } else if (e.type === 'ko') excitement = 1
+  else if (e.type === 'roundIntro' && e.final) audio.setMusic('final', config!.arena)
+  else if (e.type === 'matchEnd') { flow = 'ko'; koTimer = 1.6 }
+}
+
+/* ───────── frame ───────── */
+let last = performance.now()
+function frame(now: number) {
+  requestAnimationFrame(frame)
+  const raw = Math.min(0.1, Math.max(0, (now - last) / 1000))
+  last = now
+  step(raw)
+}
+function step(raw: number) {
+  ui.update(raw)
+  if (paused) { audio.update(raw, 0); stage.render(0); return }
+  clock += raw
+  if (director.inset && ui.inset) Object.assign(director.inset, ui.inset)
+  const state = match?.state ?? null
+  const scale = director.update(raw, flow === 'match' || flow === 'ko' ? state : null)
+  if (state && (flow === 'match' || flow === 'ko')) {
+    const dt = raw * scale
+    accumulator = Math.min(accumulator + dt, 0.1)
+    while (accumulator >= STEP) {
+      accumulator -= STEP
+      match!.step(input.read(0), director.cameraYaw, config!.mode === 'versus' ? input.read(1) : undefined)
+    }
+    for (const e of match!.drain()) onEvent(e)
+    views[0].update(state.fighters[0], state.fighters[1], dt)
+    views[1].update(state.fighters[1], state.fighters[0], dt)
+    stats.seconds += flow === 'match' ? dt : 0
+    ui.hud(state, config!, raw)
+    ui.subtitle(settings.captions ? audio.caption : null)
+    if (flow === 'ko' && (koTimer -= raw) <= 0) {
+      flow = 'replay'
+      ui.show('film')
+      director.startReplay()
+    }
+  } else if (flow === 'walkout' || flow === 'replay' || flow === 'victory') {
+    ui.film(director.caption, flow)
+    if (director.done) {
+      if (flow === 'walkout') startFight()
+      else if (flow === 'replay') {
+        const w = match!.state.winner ?? 0
+        flow = 'victory'
+        director.startVictory(views[w], views[1 - w])
+      } else showResult()
+    }
+  } else if (flow === 'title') ui.film(director.caption, 'title')
+  for (const c of director.drainCues()) audio.cue(c)
+  excitement = Math.max(flow === 'match' ? 0.12 : 0.3, excitement - raw * 0.16)
+  arena?.update(clock, raw * scale, stage.camera, excitement)
+  const p = stage.camera.position
+  audio.setTimeScale(scale)
+  audio.setListener(p.x, p.z, director.cameraYaw)
+  audio.update(raw, excitement)
+  stage.render(raw)
+}
+
+addEventListener('resize', () => stage.resize())
+addEventListener('blur', () => input.clear())
+document.addEventListener('visibilitychange', () => {
+  last = performance.now()
+  if (!document.hidden) return
+  input.clear()
+  if (flow === 'match') ui.pause() // a call or another app must not cost a round
+})
+// The Android app asks here what its Back button should do.
+if (inApp) Object.assign(window, { rivalBack: () => ui.back(), rivalPause: () => { if (flow === 'match') ui.pause() } })
+
+/* ───────── boot ───────── */
+void (async () => {
+  applySettings()
+  stage.resize()
+  ui.show('loading')
+  ui.progress(0.1)
+  const mine = ++ticket
+  try {
+    const hero = setFighters(['ember'], mine).then((v) => { ui.progress(0.5); return v })
+    await Promise.all([hero, setArena('shrine', mine)])
+    ui.progress(0.95)
+    await stage.warm()
+    director.startTitle(views[0], arena!)
+    flow = 'title'
+    ui.show('title')
+  } catch (e) {
+    console.error(e)
+    ui.subtitle('This game needs WebGL 2. Update your browser or turn on hardware acceleration, then reload.')
+  }
+  last = performance.now()
+  requestAnimationFrame(frame)
+  if (!inApp && 'serviceWorker' in navigator && import.meta.env.PROD && isSecureContext && location.protocol !== 'file:') navigator.serviceWorker.register('./sw.js').catch(() => {})
+})()
+
+// Automation hook: lets browser tests read state and fast-forward without real time.
+if (import.meta.env.DEV || location.hash === '#test') {
+  Object.assign(window, { __game: { get views() { return views }, get flow() { return flow }, get match() { return match?.state }, get config() { return config }, get arena() { return arena?.def.id }, stage, director, settings, begin, advance: (s: number) => { for (let t = 0; t < s; t += 1 / 60) step(1 / 60) }, name: FIGHTERS } })
+}
