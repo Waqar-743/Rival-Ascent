@@ -98,7 +98,7 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
     const all = buttons()
     const b = all.find((x) => x.dataset.id === id) ?? all[0]
     b?.focus({ preventScroll: true })
-    if (b) b.scrollIntoView({ block: 'nearest' })
+    if (b && id) b.scrollIntoView({ block: 'nearest' }) // a new page opens at its top
   }
   function moves(id: FighterId, p2 = false) {
     const f = FIGHTERS[id],
