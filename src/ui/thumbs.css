@@ -1,0 +1,26 @@
+/* ── menus for thumbs: phones and tablets only (.finger is set on touch screens) ── */
+.finger :is(.item,.action,.row){min-height:clamp(38px,10.7vh,46px)}
+.finger .row{background:#38281217}
+.finger .back{min-height:clamp(38px,10.7vh,46px);min-width:6.4em;justify-content:center;background:#3828121c}
+.finger .skip{min-height:48px;min-width:104px;justify-content:center;font-size:1.15em;clip-path:var(--brush)}
+.finger .places button{min-height:44px}
+.finger .faces button{min-height:clamp(32px,9.6vh,56px)}
+/* a move shows the button you press for it */
+.finger .moves{display:grid;grid-template-columns:1fr 1fr;gap:.3em .9em}
+.ra.finger .moves>div{border:0;padding:0;gap:.5em;white-space:nowrap}
+.finger .moves>div:last-child{grid-column:1/-1}
+.finger .moves .act{flex:none;font-size:1.95em}
+.finger .moves .act .glyph{width:.54em;height:.54em}
+.finger .moves .act.special{--hi:#fff3b0;--c:#ffc526;--lo:#b56a00;color:#2b1503}
+.finger .moves .act:before{display:none}
+.finger .moves em{background:none;color:inherit;font-size:.86em;padding:0;opacity:.72;transform:none}
+@media (max-height:590px) and (orientation:landscape){
+ /* Back is always in the same corner, so long pages keep their height for what matters */
+ .ra.finger .back{position:absolute;top:max(1.8vh,env(safe-area-inset-top));right:9%;padding:.2em .8em}
+ .ra.finger .menu .logo{width:auto;height:min(26vh,120px);margin:0 auto .1em}
+ .ra.finger :is(.fighter,.rival,.arena) .action{font-size:1.36em}
+ .ra.finger .result :is(.item,.action){min-height:clamp(36px,9.8vh,44px)}
+}
+@media (max-height:385px) and (orientation:landscape){
+ .ra.finger :is(.fighter,.rival) .tactic{display:none}
+}

@@ -9,6 +9,7 @@ import { inApp, touchScreen } from '../device'
 import './ui.css'
 import places from './places.webp?url'
 import './places.css'
+import './thumbs.css'
 
 type Page = Screen | 'settings' | 'controls' | 'moves' | 'pause'
 type Choice = Parameters<UIHost['start']>[0]
@@ -17,10 +18,10 @@ const labels = ['Ladder', 'Single fight', 'Two players', 'Training', 'How to pla
 const keys = [
   ['Move', 'Arrows', 'WASD', 'Stick / D-pad', 'Arrows'],
   ['Sprint / dodge', 'Shift / W', 'Shift', 'RT / B', 'R Shift'],
-  ['Quick strike', 'S', 'J', 'X', '1', 'Punch'],
-  ['Kick', 'D', 'K', 'A', '2', 'Kick'],
-  ['Technique', 'A', 'L', 'Y', '3', 'Low'],
-  ['Special', 'E', 'U', 'LB', '4', 'Special'],
+  ['Quick strike', 'S', 'J', 'X', '1'],
+  ['Kick', 'D', 'K', 'A', '2'],
+  ['Technique', 'A', 'L', 'Y', '3'],
+  ['Special', 'E', 'U', 'LB', '4'],
   ['Guard', 'Space', 'Space', 'RB', '5'],
   ['Jump', 'Q', 'I', 'LT', '6'],
   ['Pause', 'Esc / P', 'Esc / P', 'Start', 'Esc / P'],
@@ -75,6 +76,7 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
     }
   } catch {}
   root.classList.add('ra')
+  root.classList.toggle('finger', touchScreen)
   root.innerHTML = sprite + '<main></main><aside role="status"></aside><address>Rotate for landscape</address>'
   const main = root.querySelector('main')!,
     sub = root.querySelector('aside')!
@@ -102,8 +104,16 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
   }
   function moves(id: FighterId, p2 = false) {
     const f = FIGHTERS[id],
-      k = pad ? 3 : touchScreen ? 5 : p2 ? 4 : choice.mode === 'versus' || s.scheme === 'wasd' ? 2 : 1
-    return `<div class="moves">${[f.moves.punch, f.moves.heavy, f.moves.kick, f.moves.low, f.moves.special].map((m, i) => `<div>${icon(i === 1 ? 'punch' : m.slot)} ${m.name}<kbd>${keys[[2, 2, 3, 4, 5][i]][k]}${i === 1 ? ' ×3' : ''}</kbd></div>`).join('')}</div>`
+      k = pad ? 3 : p2 ? 4 : choice.mode === 'versus' || s.scheme === 'wasd' ? 2 : 1
+    return `<div class="moves">${[f.moves.punch, f.moves.heavy, f.moves.kick, f.moves.low, f.moves.special]
+      .map((m, i) => {
+        const slot = i === 1 ? 'punch' : m.slot
+        // fingers see the round button itself, everybody else the key
+        return touchScreen && !pad
+          ? `<div><i class="act ${slot}">${icon(slot)}</i>${m.name}${i === 1 ? ' <em>3 in a row</em>' : ''}</div>`
+          : `<div>${icon(slot)} ${m.name}<kbd>${keys[[2, 2, 3, 4, 5][i]][k]}${i === 1 ? ' ×3' : ''}</kbd></div>`
+      })
+      .join('')}</div>`
   }
   function pick() {
     const id = selected(),
@@ -203,7 +213,7 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
           )
         return (
           head('How to play', 'Controls') +
-          `<table><thead><tr><th>Action</th><th>${icon('keys')} Arrows</th><th>WASD</th><th>${icon('pad')} Pad</th><th>P2 Num</th></tr></thead><tbody>${keys.map((r) => '<tr>' + r.slice(0, 5).map((x) => '<td>' + x + '</td>').join('') + '</tr>').join('')}</tbody></table>
+          `<table><thead><tr><th>Action</th><th>${icon('keys')} Arrows</th><th>WASD</th><th>${icon('pad')} Pad</th><th>P2 Num</th></tr></thead><tbody>${keys.map((r) => '<tr>' + r.map((x) => '<td>' + x + '</td>').join('') + '</tr>').join('')}</tbody></table>
  <p>Hold kick and release in green for a Star Strike. Chain three quick strikes for a finisher. Special needs full energy.</p><p>Hold sprint to run, tap to dodge. Guard just before impact to parry. In two players, P1 uses WASD and P2 uses arrows and the number pad.</p><p>Mouse only: click the keys and drag the round stick. Turn on Keep moving to walk while you attack.</p>`
         )
       case 'moves':
