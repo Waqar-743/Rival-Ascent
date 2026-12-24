@@ -1,0 +1,123 @@
+import * as T from 'three'
+import { Chain, clamp, ease, point } from './rig'
+
+const S = new T.Vector3(),
+  E = new T.Vector3(),
+  W = new T.Vector3(),
+  n = new T.Vector3(),
+  c = new T.Vector3(),
+  z = new T.Vector3()
+const m = new T.Matrix4(),
+  root = new T.Quaternion(),
+  high = new T.Quaternion(),
+  low = new T.Quaternion(),
+  held = new T.Quaternion(),
+  rel = new T.Quaternion(),
+  step = new T.Quaternion(),
+  base = new T.Quaternion()
+
+/** Orientation whose first axis is a and whose second lies towards b. */
+function facing(a: T.Vector3, b: T.Vector3, out: T.Quaternion) {
+  z.crossVectors(a, b).normalize()
+  c.crossVectors(z, a)
+  return out.setFromRotationMatrix(m.makeBasis(a, c, z))
+}
+/** Angle of the part of q that turns about axis. */
+function twist(q: T.Quaternion, axis: T.Vector3) {
+  const a = 2 * Math.atan2(q.x * axis.x + q.y * axis.y + q.z * axis.z, q.w)
+  return a > Math.PI ? a - 2 * Math.PI : a < -Math.PI ? a + 2 * Math.PI : a
+}
+
+/**
+ * An arm or leg with the anatomy a real body needs: elbows and knees fold about their own hinge, the twist of a
+ * segment is spread from joint to joint, and hands and feet stay within what wrists and ankles allow.
+ */
+export class Limb extends Chain {
+  private along: T.Vector3
+  private below: T.Vector3
+  private highRest = new T.Quaternion()
+  private lowRest = new T.Quaternion()
+  private thumb = new T.Vector3()
+  /** wanted palm turn (0 = thumb up, 1 = palm down) and wrist bend (positive = hand back, palm first) for this frame */
+  private palm = { turn: 0, bend: 0, k: 0 }
+  constructor(
+    private trunk: T.Bone,
+    upper: T.Bone,
+    lower: T.Bone,
+    tip: T.Bone,
+    private highRoll: T.Bone,
+    private lowRoll: T.Bone,
+    private hinge: T.Vector3,
+    private side: number,
+    private arm: boolean,
+    /** distance from the wrist to the middle of the fist */
+    public grip = 0,
+  ) {
+    super(upper, lower, tip)
+    this.along = lower.position.clone().normalize()
+    this.below = tip.position.clone().normalize()
+    this.b += grip
+    facing(this.along, hinge, this.highRest).invert()
+    facing(this.below, hinge, this.lowRest).invert()
+    this.thumb.crossVectors(hinge, this.below).normalize()
+  }
+  /** Middle of the fist, or the ankle. */
+  end(out: T.Vector3) {
+    return this.grip ? out.copy(this.below).multiplyScalar(this.b).applyMatrix4(this.lower.matrixWorld) : point(this.tip, out)
+  }
+  hold(turn: number, bend = 0, k = 1) {
+    const p = this.palm
+    p.turn += (turn - p.turn) * k
+    p.bend += (bend - p.bend) * k
+    p.k = Math.max(p.k, k)
+  }
+  /** Call once per frame when every joint is where it should be. */
+  settle(turn = 0.35) {
+    const { upper, lower, tip, along, below, hinge, side } = this
+    point(upper, S)
+    point(lower, E)
+    point(tip, W)
+    held.setFromRotationMatrix(tip.matrixWorld)
+    W.sub(E).normalize()
+    E.sub(S).normalize()
+    root.setFromRotationMatrix(this.trunk.matrixWorld)
+    // hinge: where the pose bends if it bends, otherwise where it already points
+    n.copy(hinge).applyQuaternion(high.setFromRotationMatrix(upper.matrixWorld))
+    n.addScaledVector(E, -n.dot(E)).normalize()
+    S.crossVectors(E, W)
+    const fold = S.length()
+    if (fold > 0.03) {
+      S.divideScalar(fold)
+      if (S.dot(n) < -0.2 && fold < 0.3) S.negate()
+      n.lerp(S, ease(fold, 0.03, 0.28)).normalize()
+    }
+    facing(E, n, high).multiply(this.highRest)
+    facing(W, n, low).multiply(this.lowRest)
+    // shoulder or hip end: plain swing out of the body
+    S.copy(E).applyQuaternion(step.copy(root).invert())
+    base.setFromUnitVectors(along, S).premultiply(root)
+    const turned = twist(rel.copy(base).invert().multiply(high), along)
+    base.multiply(step.setFromAxisAngle(along, clamp(turned, -2.6, 2.6) * (this.arm ? 0.3 : 0.55)))
+    upper.quaternion.copy(rel.copy(root).invert().multiply(base))
+    this.highRoll.quaternion.copy(base.invert()).multiply(high)
+    lower.quaternion.copy(this.highRoll.quaternion).multiply(rel.copy(high).invert().multiply(low))
+    if (this.arm) {
+      const p = this.palm
+      turn += (p.turn - turn) * p.k
+      const a = side * turn * 1.5
+      this.lowRoll.quaternion.setFromAxisAngle(below, a)
+      tip.quaternion.copy(this.lowRoll.quaternion).multiply(step.setFromAxisAngle(this.thumb, side * p.bend * p.k))
+      p.turn = p.bend = p.k = 0
+    } else {
+      rel.copy(low).invert().multiply(held)
+      if (rel.w < 0) rel.set(-rel.x, -rel.y, -rel.z, -rel.w)
+      const s = Math.hypot(rel.x, rel.y, rel.z),
+        k = s > 1e-5 ? (2 * Math.atan2(s, rel.w)) / s : 2
+      S.set(clamp(rel.x * k, -0.95, 0.95), clamp(rel.y * k, -0.62, 0.62), clamp(rel.z * k, -0.5, 0.5))
+      const l = S.length()
+      tip.quaternion.setFromAxisAngle(l > 1e-5 ? S.divideScalar(l) : S.set(1, 0, 0), l)
+      this.lowRoll.quaternion.setFromAxisAngle(below, clamp(twist(tip.quaternion, below), -0.6, 0.6))
+    }
+    upper.updateMatrixWorld(true)
+  }
+}
