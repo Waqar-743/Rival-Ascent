@@ -1,0 +1,120 @@
+// node tools/qa/controls.mjs <url/#test> <outdir> : drives the on-screen controls with a real mouse and with two fingers.
+import { launch, quick } from './browser.mjs'
+import { mkdirSync } from 'node:fs'
+const [url, out] = process.argv.slice(2)
+mkdirSync(out, { recursive: true })
+const b = await launch()
+let bad = 0
+const ok = (n, v, d = '') => { if (!v) bad++; console.log(v ? 'ok  ' : 'FAIL', n, d) }
+async function open(size, set = {}, mode = 'training', touch = false) {
+  const [width, height] = size
+  const c = await b.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch })
+  const p = await c.newPage()
+  p.on('pageerror', (e) => ok('page error', false, e.message))
+  await p.goto(url)
+  await p.waitForFunction(() => window.__game?.flow === 'title', null, { timeout: 300000 }); await quick(p)
+  await p.waitForTimeout(1500)
+  await p.evaluate(async ([set, mode]) => {
+    Object.assign(__game.settings, set)
+    __game.begin({ mode, player: 'ember', rival: 'tide', arena: 'shrine', difficulty: 1 })
+  }, [set, mode])
+  for (let i = 0; i < 60; i++) {
+    if (await p.evaluate(() => __game.match?.phase === 'fight')) break
+    await p.keyboard.press('Enter'); await p.waitForTimeout(400)
+  }
+  // the rival is held at the far side: this run is about the controls, not about winning
+  if (mode === 'training') await p.evaluate(() => setInterval(() => { const m = __game.match, r = m?.fighters[1]; if (r && m.phase === 'fight') { r.attack = null; r.pos.x = m.fighters[0].pos.x > 0 ? -6 : 6 } }, 8))
+  await p.waitForTimeout(500)
+  return p
+}
+const st = (p) => p.evaluate(() => { const a = __game.match.fighters[0]; return { x: a.pos.x, z: a.pos.z, v: Math.hypot(a.vel.x, a.vel.z), mode: a.mode, attack: a.attack && { ...a.attack }, guard: a.guarding, charge: a.charge, sprint: a.sprinting, g: a.grounded, phase: __game.match.phase } })
+const mid = async (p, q) => { await p.locator(q).first().waitFor({ timeout: 15000 }); const r = await p.locator(q).first().boundingBox(); return r && [r.x + r.width / 2, r.y + r.height / 2, r.width] }
+const calm = async (p) => { await p.evaluate(() => { const m = __game.match; m.clock = 60; for (const f of m.fighters) f.hp = 100 }); await p.waitForFunction(() => { const a = __game.match.fighters[0]; return a.mode === 'free' && a.grounded && Math.hypot(a.vel.x, a.vel.z) < 0.1 }, null, { timeout: 6000 }).catch(() => {}); await p.waitForTimeout(250) }
+const watch = (p) => p.evaluate(() => { const s = (window.__seen = new Set()); clearInterval(window.__iv); window.__iv = setInterval(() => { const a = __game.match.fighters[0]; s.add(a.mode); if (a.attack) s.add('atk:' + (a.attack.slot)); if (a.attack?.star) s.add('star'); if (!a.grounded) s.add('air'); if (a.guarding) s.add('guarding'); if (a.sprinting) s.add('sprinting') }, 8) })
+const seen = (p) => p.evaluate(() => [...window.__seen])
+for (const scheme of ['arrows', 'wasd']) {
+  const p = await open([1280, 720], { scheme })
+  ok(scheme + ' visible', await p.locator('.deck .keys').isVisible())
+  await p.screenshot({ path: `${out}/${scheme}.png` })
+  for (const a of ['punch', 'kick', 'low', 'special', 'guard', 'jump']) {
+    await calm(p); await p.evaluate(() => { __game.match.fighters[0].energy = 100 })
+    await watch(p); const [x, y] = await mid(p, `.deck .cap.${a}`)
+    await p.mouse.move(x, y); await p.mouse.down(); await p.waitForTimeout(140)
+    const lit = await p.locator(`.deck .cap.${a}`).evaluate((e) => e.classList.contains('pressed') || e.closest('.deck').hidden)
+    await p.mouse.up(); await p.waitForTimeout(500)
+    const s = await seen(p); ok(`${scheme} ${a}`, lit && s.some((q) => q !== 'free'), s.join())
+    await p.waitForFunction(() => __game.match.phase === 'fight', null, { timeout: 15000 }).catch(() => {}); await p.waitForTimeout(a === 'special' ? 3500 : 300)
+  }
+  await calm(p); await watch(p)
+  { const [x, y] = await mid(p, '.deck [data-code=ShiftLeft]'); await p.mouse.click(x, y, { delay: 60 }); await p.waitForTimeout(300); ok(scheme + ' dodge', (await seen(p)).includes('dodge'), (await seen(p)).join()) }
+  await calm(p); await watch(p)
+  { const [x, y] = await mid(p, '.deck .cap.kick'); await p.mouse.move(x, y); await p.mouse.down()
+    await p.waitForFunction(() => document.querySelector('.s0 .charge').classList.contains('green'), null, { timeout: 4000, polling: 'raf' }).catch(() => {})
+    await p.screenshot({ path: `${out}/${scheme}-charge.png` , timeout: 9000 }).catch(() => {})
+    await p.mouse.up(); await calm(p); await p.mouse.down()
+    await p.waitForFunction(() => document.querySelector('.s0 .charge').classList.contains('green'), null, { timeout: 4000, polling: 'raf' }).catch(() => {})
+    await p.mouse.up(); await p.waitForTimeout(300); ok(scheme + ' star kick', (await seen(p)).includes('star'), (await seen(p)).join()) }
+  await calm(p)
+  let [x, y, w] = await mid(p, '.deck .stick'), a = await st(p)
+  await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x - w * 0.22, y, { steps: 4 }); await p.waitForTimeout(500)
+  let c = await st(p); ok(scheme + ' stick moves', c.v > 0.2 && !c.sprint, JSON.stringify([c.v, c.sprint]))
+  await p.mouse.move(x - w * 0.6, y, { steps: 4 }); await p.waitForTimeout(500); c = await st(p); ok(scheme + ' edge sprints', c.sprint, c.v)
+  await p.mouse.move(-20, y); await p.mouse.up(); await p.waitForTimeout(500); ok(scheme + ' release far away stops', (await st(p)).v < 0.2)
+  { const [kx, ky] = await mid(p, '.deck .keep'); await p.mouse.click(kx, ky)
+    await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x + w * 0.25, y, { steps: 3 }); await p.mouse.up(); await p.waitForTimeout(350)
+    ok(scheme + ' keeps moving', (await st(p)).v > 0.2); await p.screenshot({ path: `${out}/${scheme}-keep.png` })
+    await watch(p); const [px, py] = await mid(p, '.deck .cap.punch'); await p.mouse.click(px, py, { delay: 50 }); await p.waitForTimeout(250); ok(scheme + ' attacks while moving', (await seen(p)).some((q) => q.startsWith('atk')), (await seen(p)).join())
+    const [sx, sy] = await mid(p, '.deck .stop'); await p.mouse.click(sx, sy); await calm(p); ok(scheme + ' stop', (await st(p)).v < 0.2); await p.mouse.click(kx, ky) }
+  { const [dx, dy] = await mid(p, '.deck .cap.right'); await p.mouse.move(dx, dy); await p.mouse.down(); await p.waitForTimeout(300); ok(scheme + ' direction cap', (await st(p)).v > 0.2); await p.mouse.up() }
+  await calm(p); await p.keyboard.down(scheme === 'wasd' ? 'KeyA' : 'ArrowLeft'); await p.waitForTimeout(200)
+  ok(scheme + ' real key lights cap', await p.locator('.deck .cap.left').evaluate((e) => e.classList.contains('pressed'))); await p.keyboard.up(scheme === 'wasd' ? 'KeyA' : 'ArrowLeft')
+  { await calm(p); const [gx, gy] = await mid(p, '.deck .cap.guard'); await p.mouse.move(gx, gy); await p.mouse.down(); await p.keyboard.down('Space'); await p.waitForTimeout(100); await p.mouse.up(); await p.waitForTimeout(150); const g1 = (await st(p)).guard; await p.keyboard.up('Space'); await p.waitForTimeout(200); ok(scheme + ' shared hold', g1 && !(await st(p)).guard)
+    await p.mouse.down(); await p.waitForTimeout(80); await p.evaluate(() => dispatchEvent(new Event('blur'))); await p.waitForTimeout(200); ok(scheme + ' blur releases', !(await st(p)).guard); await p.mouse.up() }
+  ok(scheme + ' device wording', await p.evaluate(() => document.activeElement === document.body))
+  await p.context().close()
+}
+for (const [n, size, set, touch] of [['1366', [1366, 768], {}], ['1920', [1920, 1080], {}], ['swap', [1280, 720], { leftHanded: true }], ['phone', [844, 390], {}, true], ['phone-swap', [844, 390], { leftHanded: true }, true], ['portrait', [390, 844], {}, true]]) {
+  const p = await open(size, set, 'training', !!touch)
+  await p.screenshot({ path: `${out}/${n}.png` })
+  if (n.startsWith('phone')) {
+    const s = await mid(p, '.touch .stick'), k = await mid(p, '.touch .punch'), cdp = await p.context().newCDPSession(p)
+    ok(n + ' sides', (s[0] > k[0]) === !set.leftHanded)
+    await watch(p)
+    const sp = { x: s[0], y: s[1], id: 1 }, mv = { x: s[0] - 30, y: s[1], id: 1 }, kp = { x: k[0], y: k[1], id: 2 }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [sp] }); await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [mv] }); await p.waitForTimeout(300)
+    const v = (await st(p)).v
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [mv, kp] }); await p.waitForTimeout(150)
+    ok(n + ' two fingers', v > 0.2 && (await seen(p)).some((q) => q.startsWith('atk')), v)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  }
+  await p.context().close()
+}
+{ // two players on one phone: four fingers at once, two on each half
+  const p = await open([915, 412], {}, 'versus', true), cdp = await p.context().newCDPSession(p)
+  await p.screenshot({ path: `${out}/two.png` })
+  const at = async (n, q) => { const r = await p.locator('.duo .touch').nth(n).locator(q).boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2] }
+  await p.evaluate(() => { const s = (window.__two = [new Set(), new Set()]); setInterval(() => { const m = __game.match; m.clock = 60; m.fighters.forEach((f, i) => { f.hp = 100; if (f.attack) s[i].add(f.attack.slot); if (Math.hypot(f.vel.x, f.vel.z) > 0.3) s[i].add('moves') }) }, 8) })
+  const s1 = await at(0, '.stick'), s2 = await at(1, '.stick'), b1 = await at(0, '.punch'), b2 = await at(1, '.kick')
+  ok('two halves', s1[0] < 457 && b1[0] < 457 && s2[0] > 457 && b2[0] > 457, [s1[0], b1[0], s2[0], b2[0]].map(Math.round).join())
+  const pt = ([x, y], id, dx = 0) => ({ x: x + dx, y, id })
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [pt(s1, 1), pt(s2, 2)] })
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [pt(s1, 1, -30), pt(s2, 2, 30)] }); await p.waitForTimeout(400)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [pt(s1, 1, -30), pt(s2, 2, 30), pt(b1, 3), pt(b2, 4)] }); await p.waitForTimeout(90)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await p.waitForTimeout(400)
+  const two = await p.evaluate(() => __two.map((s) => [...s].join('+')))
+  ok('two players', two[0].includes('moves') && two[0].includes('punch') && two[1].includes('moves') && two[1].includes('kick'), two.join(' | '))
+  // a pad hides only the buttons of its player, a finger brings them back
+  await p.evaluate(() => { const g = { connected: true, axes: [0, 0], buttons: Array.from({ length: 16 }, () => ({ pressed: false })) }; g.buttons[2].pressed = true; navigator.getGamepads = () => [g] }); await p.waitForTimeout(300)
+  const shown = () => p.evaluate(() => [...document.querySelectorAll('.duo .touch')].map((e) => !e.hidden).join())
+  ok('pad hides one side', (await shown()) === 'false,true', await shown())
+  await p.evaluate(() => { navigator.getGamepads()[0].buttons[2].pressed = false }); await p.touchscreen.tap(200, 200); await p.waitForTimeout(200); ok('finger brings it back', (await shown()) === 'true,true', await shown())
+  await p.context().close()
+}
+{ // leaving the page pauses the fight
+  const p = await open([915, 412], {}, 'training', true)
+  await p.evaluate(() => { Object.defineProperty(document, 'hidden', { get: () => true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')) }); await p.waitForTimeout(200)
+  ok('hidden pauses', await p.evaluate(() => document.querySelector('#ui').dataset.page) === 'pause'); await p.context().close()
+}
+{ const p = await open([1280, 720], {}, 'versus'); ok('versus hidden', !(await p.locator('.deck').isVisible())); await p.context().close() }
+{ const p = await open([1280, 720], { onScreen: false }); ok('setting off hides', !(await p.locator('.deck').isVisible())); await p.context().close() }
+await b.close(); console.log(bad ? bad + ' FAILED' : 'ALL OK'); process.exit(bad ? 1 : 0)
