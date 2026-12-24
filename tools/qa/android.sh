@@ -15,5 +15,5 @@ adb logcat -c
 (while sleep 15; do echo "$(date +%T) $(free -m | awk '/Mem/{print $3"/"$2" MB used"}') load $(cut -d" " -f1 /proc/loadavg) $(ps -eo rss,comm --sort=-rss | head -4 | tail -3 | awk '{printf "%s %d MB  ", $2, $1/1024}') guest $(timeout 8 adb shell cat /proc/loadavg | cut -d" " -f1)"; done > "$out/machine.txt") & watch=$!
 timeout 2400 node tools/qa/android.mjs "$out" --soft 2>&1 | tee "$out/result.txt"; code=${PIPESTATUS[0]}
 kill $watch
-timeout 60 adb logcat -d | grep -E "rivalascent|chromium|AndroidRuntime|FATAL|ANR in" | grep -v StrictMode > "$out/logcat.txt"
+timeout 60 adb logcat -d | grep -E "rivalascent|chromium|AndroidRuntime|FATAL|ANR in|lowmemorykiller|lmkd|am_kill|Killing|has died|DEBUG|crash" | grep -v StrictMode > "$out/logcat.txt"
 exit $code
