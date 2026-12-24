@@ -119,12 +119,16 @@ export function mixer(offline?: OfflineAudioContext) {
     world.Q.value = -3
     world.connect(sfx)
     if (live) {
-      document.addEventListener('visibilitychange', () => {
+      const follow = () => {
         if (document.hidden) void live?.suspend()
         else void live?.resume().catch(() => {})
+      }
+      document.addEventListener('visibilitychange', follow)
+      // Older web engines forget a suspend that comes while the sound is still starting, and would play on in the background.
+      live.addEventListener('statechange', () => {
+        if (document.hidden && live?.state === 'running') follow()
       })
-      if (document.hidden) void live.suspend()
-      else void live.resume().catch(() => {})
+      follow()
     }
     await load('fx')
     await Promise.all([load('voice'), load('score')])
