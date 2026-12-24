@@ -1,0 +1,571 @@
+import {
+  STEP as dt,
+  type Match,
+  type MatchConfig,
+  type FighterState as F,
+  type Intent,
+  type MatchState,
+  type Side,
+  type GameEvent,
+  type MoveSlot,
+  type Difficulty,
+} from '../contract'
+import { ARENAS, FIGHTERS } from '../data'
+import { lanceDistance } from './powers'
+import { brain, neutral } from './cpu'
+
+export const STAR_MIN = 0.72,
+  STAR_MAX = 0.86,
+  CHARGE_SECONDS = 0.85
+const EMPTY: GameEvent[] = []
+Object.freeze(EMPTY)
+const sides = [0, 1] as const
+const vec = (x = 0, y = 0, z = 0) => ({ x, y, z })
+const clamp = (x: number, max: number) => Math.min(max, Math.max(-max, x))
+const length = (x: number, z: number) => Math.sqrt(x * x + z * z)
+function memory() {
+  return {
+    inv: 0,
+    guard: -1,
+    held: false,
+    until: 0,
+    key: '' as MoveSlot | 'jump' | 'dodge' | '',
+    power: 0,
+    followUp: false,
+    chain: 0,
+    chainEnd: 0,
+    comboEnd: 0,
+    stride: 0,
+    tired: false,
+  }
+}
+function mode(f: F, m: F['mode'], duration = 0) {
+  f.mode = m
+  f.modeTime = 0
+  f.modeDuration = duration
+  f.attack = null
+  f.sprinting = f.guarding = false
+  f.charge = -1
+}
+function energy(f: F, n: number, events: GameEvent[]) {
+  if (f.energy === 100) return
+  f.energy = Math.min(100, f.energy + n)
+  if (f.energy === 100) events.push({ type: 'energyFull', side: f.side })
+}
+function edge(f: F, r: number) {
+  const p = f.pos,
+    v = f.vel,
+    d = length(p.x, p.z)
+  if (d <= r - 0.45) return
+  const x = p.x / d,
+    z = p.z / d,
+    out = Math.max(0, x * v.x + z * v.z) * Math.min(1, (d - r + 0.45) * 0.23)
+  v.x -= x * out
+  v.z -= z * out
+  if (d > r) {
+    p.x = x * r
+    p.z = z * r
+  }
+}
+// Project the shared midpoint into the ring while retaining the separation vector.
+/** Arm's length for the wind-up of a rushing special, so the bodies do not overlap at contact. */
+function room(f: F) {
+  const h = f.attack
+  return h?.slot === 'special' && h.u < h.hit ? 0.1 * Math.min(1, (2 * h.u) / h.hit) : 0
+}
+function separate(a: F, b: F, r: number) {
+  edge(a, r)
+  edge(b, r)
+  const p = a.pos,
+    q = b.pos,
+    x = q.x - p.x,
+    z = q.z - p.z,
+    s = FIGHTERS[a.id].radius + FIGHTERS[b.id].radius + room(a) + room(b)
+  if (x * x + z * z >= s * s) return
+  const d = length(x, z),
+    u = d ? x / d : 1,
+    v = d ? z / d : 0
+  const normal = clamp(((p.x + q.x) * u + (p.z + q.z) * v) / 2, r - s / 2)
+  const extent = Math.abs(normal) + s / 2
+  const tangent = clamp(
+    ((p.z + q.z) * u - (p.x + q.x) * v) / 2,
+    Math.sqrt(Math.max(0, r * r - extent * extent)),
+  )
+  p.x = (normal - s / 2) * u - tangent * v
+  p.z = (normal - s / 2) * v + tangent * u
+  q.x = p.x + s * u
+  q.z = p.z + s * v
+}
+export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.difficulty): Match {
+  let seed = config.seed | 0
+  const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
+  const training = config.mode === 'training',
+    r = ARENAS[config.arena].radius
+  const cpu = [brain(demoLeft, rand), brain(config.difficulty, rand)]
+  const blank = neutral(),
+    mem = [memory(), memory()]
+  let events: GameEvent[] = []
+  const fighter = (side: Side): F => ({
+    side,
+    id: config.fighters[side],
+    pos: vec(side ? 2 : -2),
+    vel: vec(),
+    yaw: side ? -Math.PI / 2 : Math.PI / 2,
+    hp: 100,
+    energy: training ? 100 : 0,
+    stamina: 100,
+    mode: 'free',
+    modeTime: 0,
+    modeDuration: 0,
+    attack: null,
+    guarding: false,
+    charge: -1,
+    grounded: true,
+    hitDir: vec(),
+    hitForce: 0,
+    hitKind: 'mid',
+    combo: 0,
+    sprinting: false,
+    bloom: undefined,
+  })
+  const state: MatchState = {
+    time: 0,
+    phase: 'intro',
+    phaseTime: 0,
+    round: 1,
+    clock: config.roundSeconds,
+    wins: [0, 0],
+    winner: null,
+    fighters: [fighter(0), fighter(1)],
+  }
+  const [a, b] = state.fighters
+  function intro() {
+    events.push({
+      type: 'roundIntro',
+      round: state.round,
+      final: Math.min(...state.wins) === config.target - 1,
+    })
+  }
+  intro()
+  function phase(p: MatchState['phase']) {
+    state.phase = p
+    state.phaseTime = 0
+  }
+  function tick(f: F, o: F, i: Intent, yaw: number) {
+    const side = f.side,
+      m = mem[side],
+      def = FIGHTERS[f.id],
+      p = f.pos,
+      v = f.vel,
+      t = state.time
+    const c = Math.cos(yaw),
+      s = Math.sin(yaw),
+      x = i.x * c - i.y * s,
+      z = -i.x * s - i.y * c,
+      amount = length(x, z)
+    const dx = o.pos.x - p.x,
+      dz = o.pos.z - p.z,
+      d = length(dx, dz) || 1
+    f.modeTime += dt
+    if (t > m.comboEnd) f.combo = 0
+    if (f.mode === 'down' && f.modeTime >= f.modeDuration) {
+      mode(f, 'rising', 0.38)
+      m.inv = t + 0.55
+      events.push({ type: 'rise', side, pos: { ...p } })
+    }
+    if (f.modeDuration && f.modeTime >= f.modeDuration && f.mode !== 'grabbed') mode(f, 'free')
+    if (i.guard && !m.held) m.guard = t
+    m.held = i.guard
+    const key = i.dodge
+      ? 'dodge'
+      : i.special
+        ? 'special'
+        : i.kickReleased
+          ? 'kick'
+          : i.punch
+            ? 'punch'
+            : i.low
+              ? 'low'
+              : i.jump
+                ? 'jump'
+                : ''
+    if (key) {
+      // Preserve three distinct taps through the slower opening punches.
+      const punch =
+        key === 'punch' &&
+        f.attack?.slot === 'punch' &&
+        (config.mode === 'versus' || (!side && config.mode !== 'demo'))
+          ? f.attack
+          : null
+      m.followUp = punch?.chain === 0 && m.key === 'punch' && t <= m.until
+      m.key = key
+      m.until = t + (punch ? Math.max(0.2, f.modeDuration * (punch.hit + 0.065) - f.modeTime + 2 * dt) : 0.2)
+      m.power = Math.max(0, f.charge)
+    }
+    if (t > m.until) m.key = ''
+    if ((!i.kickHeld && f.charge >= 0 && !i.kickReleased) || (f.charge >= 0 && i.guard)) {
+      f.charge = -1
+      events.push({ type: 'chargeCancel', side })
+    }
+    const prev = f.attack
+    const cancel =
+      prev?.connected &&
+      prev.u > prev.hit + 0.065 &&
+      ((prev.slot === 'punch' && (m.key === 'punch' || m.key === 'kick' || i.kickHeld)) ||
+        (prev.slot === 'kick' && m.key === 'special' && f.energy === 100))
+    if (!prev || (prev.u >= prev.hit && !prev.connected)) m.followUp = false
+    if (cancel) mode(f, 'free')
+    if (f.mode === 'free' && f.grounded) {
+      const action = m.key
+      m.key = ''
+      if (action === 'jump') {
+        v.y = 4.85
+        f.grounded = false
+        f.charge = -1
+        events.push({ type: 'jump', side, pos: { ...p } })
+      } else if (action === 'dodge') {
+        if (f.stamina >= 24) {
+          mode(f, 'dodge', 0.29)
+          m.inv = t + 0.18
+          f.stamina -= 24
+          v.x = 5.4 * (amount ? x / amount : dz / d)
+          v.z = 5.4 * (amount ? z / amount : -dx / d)
+          events.push({ type: 'dodge', side, pos: { ...p } })
+        }
+      } else if (action === 'special' && f.energy < 100) events.push({ type: 'notReady', side })
+      else if (action) {
+        const chain = action === 'punch' && t < m.chainEnd ? m.chain : 0
+        const slot = chain === 2 ? 'heavy' : action,
+          mov = def.moves[slot],
+          power = slot === 'kick' ? m.power : 0,
+          star = power >= STAR_MIN && power <= STAR_MAX
+        m.chain = slot === 'punch' ? chain + 1 : 0
+        m.chainEnd = t + mov.duration + 0.19
+        if (m.followUp && chain === 1) {
+          m.key = 'punch'
+          m.until = t + mov.duration * (mov.hit + 0.065) + 2 * dt
+        }
+        m.followUp = false
+        if (slot === 'special') {
+          f.energy = 0
+          events.push({ type: 'specialStart', side, id: f.id })
+        }
+        mode(f, 'attack', mov.duration * (slot === 'kick' ? (star ? 0.86 : 0.73 + 0.5 * power) : 1))
+        f.attack = { slot, clip: mov.clip, u: 0, hit: mov.hit, power, star, chain, connected: false }
+        const aim = amount > 0.35 ? (x * dx + z * dz) / amount / d : 1
+        if (aim < -0.55) f.yaw = Math.atan2(x, z)
+        else if (Math.sin(f.yaw) * dx + Math.cos(f.yaw) * dz > -0.45 * d) f.yaw = Math.atan2(dx, dz)
+        v.x = v.z = 0
+      } else if (i.kickHeld && !i.guard) {
+        if (f.charge < 0) {
+          f.charge = 0
+          events.push({ type: 'chargeStart', side })
+        }
+        if (f.charge < 1) {
+          f.charge = Math.min(1, f.charge + dt / CHARGE_SECONDS + 1e-12)
+          if (f.charge === 1) events.push({ type: 'chargeFull', side })
+        }
+      }
+    }
+    if (f.mode === 'free') {
+      f.guarding = i.guard && f.grounded
+      if (f.stamina > 18) m.tired = false
+      f.sprinting = i.sprint && !m.tired && amount > 0.15 && f.charge < 0 && !f.guarding && f.grounded
+      const speed = def.speed * (f.guarding ? 0.24 : f.charge >= 0 ? 0.42 : f.sprinting ? 1.94 : 1)
+      const ax = x * speed - v.x,
+        az = z * speed - v.z,
+        k = Math.min(1, (dt * (!f.grounded ? 6 : amount ? 19 : 26)) / (length(ax, az) || 1))
+      v.x += k * ax
+      v.z += k * az
+      const turn = (f.sprinting ? Math.atan2(v.x, v.z) : Math.atan2(dx, dz)) - f.yaw
+      f.yaw += clamp(Math.atan2(Math.sin(turn), Math.cos(turn)), dt * (f.sprinting ? 9 : 17))
+      if (f.grounded && (m.stride += length(v.x, v.z) * dt) > (f.sprinting ? 0.88 : 0.64)) {
+        m.stride = 0
+        events.push({ type: 'step', side, pos: { ...p }, running: f.sprinting })
+      }
+    } else if (f.attack) {
+      const h = f.attack,
+        old = h.u
+      h.u = f.modeTime / f.modeDuration
+      if (old < h.hit - 0.16 && h.u >= h.hit - 0.16)
+        events.push({ type: 'whoosh', side, slot: h.slot, power: h.power })
+      const cast = h.slot === 'special'
+      if (cast && f.id === 'pollen' && old < h.hit && h.u >= h.hit) {
+        const range = def.moves.special.range
+        f.bloom = { x: p.x + Math.sin(f.yaw)*range, z: p.z + Math.cos(f.yaw)*range, age: 0 }
+      }
+      const planted = f.id === 'rime' || f.id === 'brass' || f.id === 'pollen' || f.id === 'dusk'
+      const reach = cast ? (planted ? 0 : 0.68) : h.slot === 'punch' ? 0.21 : h.star ? 0.61 : 0.32
+      const speed =
+        h.u < h.hit ? (Math.sin((Math.PI * h.u) / h.hit) * reach * Math.PI) / (2 * h.hit * f.modeDuration) : 0
+      v.x = Math.sin(f.yaw) * speed
+      v.z = Math.cos(f.yaw) * speed
+    } else if (f.mode !== 'dodge' || f.modeTime > 0.16) {
+      v.x *= 0.935
+      v.z *= 0.935
+    }
+    f.stamina = Math.min(100, Math.max(0, f.stamina + dt * (f.sprinting ? -22 : f.mode === 'dodge' ? 0 : 13)))
+    if (!f.stamina) m.tired = true
+    if (f.mode !== 'grabbed') integrate(f)
+  }
+  function integrate(f: F) {
+    const { pos: p, vel: v } = f
+    p.x += v.x * dt
+    p.z += v.z * dt
+    if (!f.grounded) {
+      v.y -= 14 * dt
+      p.y += v.y * dt
+      if (p.y <= 0) {
+        p.y = v.y = 0
+        f.grounded = true
+        events.push({ type: 'land', side: f.side, pos: { ...p } })
+      }
+    }
+  }
+  function bloom(f: F, o: F) {
+    const flower = f.bloom
+    if (!flower) return
+    flower.age += dt
+    if (flower.age > 2.35) { f.bloom = undefined; return }
+    if (flower.age < 0.56 || f.mode === 'grabbed' || o.mode === 'down' || o.mode === 'rising' ||
+        state.time < mem[o.side].inv || !o.grounded || !o.hp || !f.hp) return
+    if (length(o.pos.x - flower.x, o.pos.z - flower.z) <= 0.86) {
+      f.bloom = undefined
+      contact(f, o, false, true)
+    }
+  }
+  function contact(f: F, o: F, reflected = false, flower = false) {
+    const h = flower ? { slot: 'special' as const, star: false, power: 0, connected: false, u: 1, hit: 1 } : f.attack
+    if (!flower && f.id === 'pollen' && h?.slot === 'special') return
+    if (f.id === 'brass' && h?.slot === 'special' && !reflected) return
+    const lance = h?.slot === 'special' && f.id === 'rime'
+    if (!h || h.u < h.hit || (o.mode !== 'grabbed' && (h.connected || (!flower && !lance && h.u - dt / f.modeDuration >= h.hit))))
+      return
+    const side = f.side,
+      target = o.side,
+      { slot, star } = h,
+      mov = FIGHTERS[f.id].moves[slot],
+      { kind } = mov,
+      t = state.time,
+      m = mem[target]
+    const dx = o.pos.x - f.pos.x,
+      dz = o.pos.z - f.pos.z,
+      d = length(dx, dz) || 1,
+      dir = vec(dx / d, 0, dz / d)
+    const slam = o.mode === 'grabbed'
+    if (slam) {
+      const lift = Math.max(0, Math.min(1, (h.u - h.hit) * 6, (0.68 - h.u) * 8))
+      const hold = FIGHTERS[f.id].radius + FIGHTERS[o.id].radius + 0.04 * (1 - lift)
+      o.pos.x = f.pos.x + Math.sin(f.yaw) * hold
+      o.pos.z = f.pos.z + Math.cos(f.yaw) * hold
+      separate(f, o, r)
+      o.pos.y = lift * (slot === 'heavy' ? 1.24 : 0.48)
+      o.grounded = false
+      if (h.u < 0.68) return
+      o.pos.y = 0
+      o.grounded = true
+    } else {
+      if (lance) {
+        const x = Math.sin(f.yaw), z = Math.cos(f.yaw)
+        const along = dx * x + dz * z - lanceDistance(h.u)
+        if (along < -0.25 || along > 0.22 || Math.abs(dx * z - dz * x) > 0.36 || d > mov.range) return
+        // A dodge or jump lets the projectile pass once without a second collision.
+        h.connected = true
+      }
+      if (kind === 'quake') events.push({ type: 'quake', side, pos: { ...f.pos } })
+      if (
+        t < m.inv ||
+        o.mode === 'down' ||
+        o.mode === 'rising' ||
+        (!flower && d > mov.range) ||
+        (slot === 'special' && f.id === 'dusk' && Math.abs(dx*Math.cos(f.yaw) - dz*Math.sin(f.yaw)) > 0.62) ||
+        (!flower && kind !== 'quake' && Math.sin(f.yaw) * dir.x + Math.cos(f.yaw) * dir.z < 0.56) ||
+        o.pos.y > (kind === 'high' ? 1.2 : kind === 'mid' ? 0.76 : 0.18)
+      ) {
+        events.push({ type: 'miss', side, slot })
+        return
+      }
+      h.connected = true
+      const shell = o.attack
+      if (!reflected && o.id === 'brass' && shell?.slot === 'special' && shell.u >= 0.08 && shell.u < shell.hit &&
+          (kind === 'mid' || kind === 'high') && !star && !shell.connected) {
+        shell.u = shell.hit
+        o.modeTime = shell.hit * o.modeDuration
+        o.yaw = Math.atan2(-dx, -dz)
+        contact(o, f, true)
+        return
+      }
+      if (kind === 'throw') {
+        mode(o, 'grabbed', (0.68 - h.hit) * f.modeDuration)
+        o.vel = vec()
+        events.push({ type: 'grab', side, target })
+        return
+      }
+    }
+    const pos = vec(
+      o.pos.x - 0.19 * dir.x,
+      o.pos.y + (kind === 'high' ? 1.42 : kind === 'mid' ? 1.1 : kind === 'throw' ? 0.48 : 0.26),
+      o.pos.z - 0.19 * dir.z,
+    )
+    const guard = o.guarding && !slam && !star
+    if (guard && kind !== 'quake' && t - m.guard <= 0.13) {
+      if (!flower) mode(f, 'stun', 0.47)
+      energy(o, 26, events)
+      events.push({ type: 'parry', side: target, target: side, pos })
+      return
+    }
+    const block = guard && kind !== 'low' && kind !== 'quake',
+      counter = (!!o.attack && o.attack.u < o.attack.hit) || o.charge >= 0
+    const special = slot === 'special',
+      before = o.hp
+    const damage = block
+      ? special
+        ? 6
+        : slot === 'punch'
+          ? 0
+          : 2
+      : Math.round(
+          (mov.damage + (star ? 12 : h.power * 5)) *
+            (counter ? 1.16 : 1) *
+            Math.max(0.52, 1 - f.combo * 0.1) *
+            (guard ? 0.55 : 1),
+        )
+    o.hp = Math.max(0, before - damage)
+    if (before > 25 && o.hp <= 25) events.push({ type: 'lowHealth', side: target })
+    energy(o, damage * 1.23 + 3, events)
+    if (!special) energy(f, block ? 6 : 14, events)
+    const pull = special && f.id === 'dusk' && !block && o.hp > 0
+    // Integrate the damped velocity toward arm's length without teleporting.
+    const force = pull ? -Math.max(0,d-0.88)*8.45 : block ? 1.23 : special || star ? 6 : slot === 'punch' ? 1.29 : 3.21
+    o.vel.x = dir.x * force
+    o.vel.z = dir.z * force
+    if (block && o.hp) {
+      events.push({ type: 'block', side, target, slot, pos, dir })
+      return
+    }
+    f.combo++
+    mem[side].comboEnd = t + 0.96
+    o.combo = 0
+    m.chain = 0
+    const down = slam || star || (special && !pull) || slot === 'heavy' || f.combo >= 5 || !o.hp
+    if (o.charge >= 0) events.push({ type: 'chargeCancel', side: target })
+    mode(o, down ? 'down' : 'stun', down ? 0.83 : pull ? 0.68 : slot === 'punch' ? 0.235 : 0.32)
+    o.hitDir = dir
+    o.hitKind = kind
+    o.hitForce = Math.min(1, damage / 26)
+    events.push({
+      type: 'hit',
+      side,
+      target,
+      slot,
+      kind,
+      damage,
+      pos,
+      dir,
+      power: o.hitForce,
+      star,
+      combo: f.combo,
+      counter,
+      final: !o.hp && !training,
+    })
+    if (down) {
+      o.vel.y = star ? 4 : special ? 3 : 1.3
+      o.grounded = false
+      events.push({ type: 'down', side: target, pos: { ...o.pos } })
+    }
+  }
+  return {
+    config,
+    state,
+    drain() {
+      if (!events.length) return EMPTY
+      const out = events
+      events = []
+      return out
+    },
+    step(p1, yaw, p2 = blank) {
+      if (state.phase === 'matchEnd') return
+      state.time += dt
+      state.phaseTime += dt
+      if (state.phase === 'intro') {
+        if (state.phaseTime >= 2.2 - 1e-9) {
+          phase('fight')
+          events.push({ type: 'fight' })
+        }
+        return
+      }
+      if (state.phase === 'fight') {
+        const left = config.mode === 'demo' ? cpu[0](a, b, state.time) : p1,
+          right = config.mode === 'versus' ? p2 : cpu[1](b, a, state.time)
+        tick(a, b, left, config.mode === 'demo' ? 0 : yaw)
+        tick(b, a, right, config.mode === 'versus' ? yaw : 0)
+        separate(a, b, r)
+        if (a.attack && b.attack && rand() < 0.5) {
+          contact(b, a)
+          contact(a, b)
+        } else {
+          contact(a, b)
+          contact(b, a)
+        }
+        if (a.bloom) bloom(a, b)
+        if (b.bloom) bloom(b, a)
+        if (training) {
+          for (const f of state.fighters) {
+            if (!f.hp || (f.mode === 'free' && state.time > mem[1 - f.side].comboEnd + 2)) f.hp = 100
+            if (f.mode === 'free') f.energy = 100
+          }
+          return
+        }
+        state.clock = Math.max(0, config.roundSeconds - Math.round(state.phaseTime / dt) * dt)
+        if (a.hp && b.hp && state.clock > 0) return
+        const winner = (state.winner = a.hp === b.hp ? null : a.hp > b.hp ? 0 : 1)
+        if (winner !== null) state.wins[winner]++
+        if (winner !== null && (!a.hp || !b.hp))
+          events.push({
+            type: 'ko',
+            winner,
+            loser: winner ? 0 : 1,
+            perfect: state.fighters[winner].hp === 100,
+          })
+        else events.push({ type: 'timeUp', winner })
+        phase('ko')
+        for (const f of state.fighters) {
+          f.guarding = f.sprinting = false
+          f.charge = -1
+          if (f.mode === 'grabbed') mode(f, 'free')
+        }
+      } else if (state.phase === 'ko') {
+        for (const f of state.fighters) {
+          f.modeTime += dt
+          if (f.attack) f.attack.u = Math.min(1, f.modeTime / f.modeDuration)
+          f.vel.x *= 0.935
+          f.vel.z *= 0.935
+          integrate(f)
+        }
+        separate(a, b, r)
+        if (state.phaseTime >= 1.32) {
+          phase('roundEnd')
+          events.push({ type: 'roundEnd', winner: state.winner })
+          for (const f of state.fighters)
+            mode(f, state.winner === null ? 'free' : state.winner === f.side ? 'win' : 'lose')
+        }
+      } else if (state.phaseTime >= 0.9) {
+        const winner = state.winner
+        if (winner !== null && state.wins[winner] >= config.target) {
+          phase('matchEnd')
+          events.push({ type: 'matchEnd', winner })
+          return
+        }
+        state.round++
+        state.clock = config.roundSeconds
+        state.winner = null
+        for (const j of sides) {
+          Object.assign(state.fighters[j], fighter(j))
+          mem[j] = memory()
+        }
+        phase('intro')
+        intro()
+      }
+    },
+  }
+}
