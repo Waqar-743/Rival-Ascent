@@ -1,0 +1,130 @@
+import * as T from 'three'
+import type { ArenaId, ArenaView, Stage } from '../contract'
+import { ARENAS, FIGHTER_ORDER } from '../data'
+import { backdrop } from './backdrop'
+import { crowd, shadows } from './crowd'
+import { contacts, floor } from './floor'
+import { environment, has, pack, picture } from './pack'
+import { props } from './props'
+import { audience, scenes } from './scenes'
+
+/**
+ * A place is one photographed panorama wrapped on its real distances, one lit ground picture, photographed spectators
+ * and scanned set pieces. Their light was worked out beforehand (colab/py), and the same sun and sky light the fighters.
+ */
+export async function loadArena(id: ArenaId, stage: Stage): Promise<ArenaView> {
+  const { renderer, scene } = stage,
+    set = scenes[id]
+  const [data, sky, ground, relief, people, atlas] = await Promise.all([
+    pack(id),
+    picture(id + '-sky', renderer, { mips: false, wrap: true }),
+    picture(id + '-floor', renderer),
+    picture(id + '-detail', renderer, { wrap: true }),
+    picture('crowd', renderer),
+    has(id + '-props.avif') ? picture(id + '-props', renderer) : null,
+  ])
+  const { info } = data,
+    group = new T.Group(),
+    time = { value: 0 },
+    energy = { value: 0 },
+    feet = contacts()
+  let seed = 7347
+  const rnd = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
+  let light = environment(data, renderer)
+
+  const toSun = new T.Vector3(...(info.sun as [number, number, number])).normalize()
+  const sun = new T.DirectionalLight(new T.Color(...(info.esun as [number, number, number])), 1)
+  sun.castShadow = true
+  const shadow = sun.shadow
+  Object.assign(shadow.camera, { left: -6, right: 6, bottom: -6, top: 6, near: 0.1, far: 30 })
+  shadow.camera.updateProjectionMatrix()
+  shadow.bias = -0.00035
+  shadow.normalBias = 0.018
+  shadow.radius = 1.6
+
+  const places = audience(set, rnd)
+  const view = backdrop(sky, data, { clock: time, cheer: energy }, set.sky)
+  const folk = crowd(people, info, time, energy, set.cast, rnd, places)
+  const setPieces = atlas ? props(atlas, data, time) : null
+  const shade = shadows(info, [
+    ...places.map(({ x, z }) => ({ x, z, r: 0.34 })),
+    ...(info.pieces ?? []).flatMap((p) => (p.foot && p.spots ? p.spots.map(([x, , z, , s = 1]) => ({ x, z, r: p.foot![0] * s, tall: p.foot![1] * s })) : [])),
+  ])
+  group.userData.light = info
+  group.add(view, floor(ground, relief, info, time, feet, { ...set.floor, uniforms: { cheer: energy, ...set.floor?.uniforms } }), folk, shade, sun, sun.target)
+  if (setPieces) group.add(setPieces.group)
+  const animate = set.life?.({ group, info, time, energy, rnd, pieces: setPieces?.pieces ?? {} })
+  const small = group.children.filter((o): o is T.InstancedMesh => o.name === 'Drift' && o instanceof T.InstancedMesh)
+  const full = small.map((m) => m.count)
+
+  let motion = 0,
+    thrust = 0,
+    surge = 0
+  const direction = new T.Vector3(),
+    anchor = new T.Vector3()
+  return {
+    group,
+    def: ARENAS[id],
+    entrance: { from: { x: 0, y: 0, z: 9 }, to: { x: 0, y: 0, z: 5.8 } },
+    update(_t, dt, camera, excitement) {
+      if (scene.environment !== light.texture) scene.environment = light.texture
+      if (scene.fog) scene.fog = null
+      let found = 0
+      anchor.set(0, 0, 0)
+      for (const obj of scene.children) {
+        if (found === 2) break
+        if (obj.visible && (FIGHTER_ORDER as string[]).includes(obj.name)) {
+          feet[found++].copy(obj.position)
+          anchor.add(obj.position)
+        }
+      }
+      for (let i = found; i < 2; i++) feet[i].set(100, 0, 100)
+      const calm = group.userData.reducedMotion as boolean | undefined
+      const step = calm ? dt * 0.12 : dt
+      motion += step
+      surge = Math.max(surge * Math.exp(-dt * 2.7), Math.min(1, (excitement - energy.value) * 3.2))
+      thrust += (surge - thrust) * (1 - Math.exp(-dt * 6))
+      time.value = motion
+      energy.value = calm ? 0.1 : excitement
+      small.forEach((m, i) => {
+        m.visible = !calm
+        m.count = stage.quality === 'low' ? Math.ceil(full[i] * 0.4) : full[i]
+      })
+      animate?.(motion, step, energy.value, calm ? 0 : thrust)
+      camera.getWorldDirection(direction)
+      if (found) anchor.divideScalar(found)
+      else anchor.copy(camera.position).addScaledVector(direction, Math.min(8, Math.max(2, (camera.position.y - 0.85) / Math.max(0.1, -direction.y))))
+      anchor.y = 0
+      const size = stage.quality === 'low' ? 512 : stage.quality === 'medium' ? 1024 : 2048
+      if (shadow.mapSize.x !== size) {
+        shadow.mapSize.set(size, size)
+        shadow.map?.dispose()
+        shadow.map = null
+      }
+      // Whole shadow texels only, so edges never crawl.
+      anchor.multiplyScalar(size / 12).round().multiplyScalar(12 / size)
+      sun.target.position.copy(anchor)
+      sun.position.copy(toSun).multiplyScalar(14).add(anchor)
+    },
+    async refresh() {
+      for (const map of [sky, ground, relief, people, atlas]) await map?.userData.fill()
+      light.dispose()
+      light = environment(data, renderer)
+    },
+    dispose() {
+      group.removeFromParent()
+      if (scene.environment === light.texture) scene.environment = null
+      group.traverse((o) => {
+        if (o instanceof T.Mesh) {
+          o.geometry.dispose()
+          ;(o.material as T.Material).dispose()
+          ;(o.userData.line as T.Texture | null | undefined)?.dispose()
+          if (o instanceof T.InstancedMesh) o.dispose()
+        }
+      })
+      shadow.dispose()
+      light.dispose()
+      for (const map of [sky, ground, relief, people, atlas]) map?.dispose()
+    },
+  }
+}
