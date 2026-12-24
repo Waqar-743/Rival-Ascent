@@ -1,0 +1,4 @@
+import { createServer } from 'node:http'; import { readFile } from 'node:fs/promises'; import { extname, join, normalize } from 'node:path'
+const [root, port] = process.argv.slice(2), mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.png': 'image/png', '.mp3': 'audio/mpeg', '.woff2': 'font/woff2', '.webmanifest': 'application/json' }
+createServer(async (q, r) => { let p = normalize(decodeURIComponent(q.url.split('?')[0])); if (p.endsWith('\\') || p.endsWith('/')) p += 'index.html'
+  try { const b = await readFile(join(root, p)); r.writeHead(200, { 'cache-control': 'no-store', 'content-type': mime[extname(p)] ?? 'application/octet-stream' }); r.end(b) } catch { r.writeHead(404); r.end() } }).listen(+port, '127.0.0.1')
