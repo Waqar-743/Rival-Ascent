@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Rival Ascent</string>
+    <string name="leave">Press back again to leave</string>
+    <string name="old_title">One update needed</string>
+    <string name="old_text">The game draws with “Android System WebView”, and the version on this phone is too old. Update it in the Play Store, then open the game again.</string>
+    <string name="old_update">Update</string>
+    <string name="old_try">Try anyway</string>
+</resources>

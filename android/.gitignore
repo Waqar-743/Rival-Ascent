@@ -1,0 +1,7 @@
+.gradle/
+build/
+local.properties
+# the signing key never goes into the repository
+keystore.properties
+*.jks
+*.keystore

@@ -1,0 +1,80 @@
+plugins {
+    id 'com.android.application'
+}
+
+// One version for the web page and the app: package.json holds it.
+def web = new groovy.json.JsonSlurper().parse(file('../../package.json'))
+def (major, minor, patch) = web.version.tokenize('.')*.toInteger()
+
+// The signing key lives outside the project: android/keystore.properties, or RA_* variables on a build machine.
+def keys = new Properties()
+def keyFile = rootProject.file('keystore.properties')
+if (keyFile.exists()) keyFile.withInputStream { keys.load(it) }
+def key = { String name, String variable -> keys.getProperty(name) ?: System.getenv(variable) }
+def store = key('storeFile', 'RA_STORE_FILE')
+
+android {
+    namespace = 'com.rivalascent.game'
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = 'com.rivalascent.game'
+        minSdk = 26
+        targetSdk = 36
+        versionCode = major * 10000 + minor * 100 + patch
+        versionName = web.version
+    }
+
+    signingConfigs {
+        if (store) release {
+            storeFile = file(store)
+            storePassword = key('storePassword', 'RA_STORE_PASSWORD')
+            keyAlias = key('keyAlias', 'RA_KEY_ALIAS')
+            keyPassword = key('storePassword', 'RA_STORE_PASSWORD')
+        }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix = '.debug'
+            versionNameSuffix = '-debug'
+        }
+        release {
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            // Without a key of your own the app still builds, signed for testing only.
+            signingConfig = store ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    buildFeatures { buildConfig = true }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    // Pictures, models and sound are packed already; leaving them as they are makes them load faster.
+    androidResources { noCompress += ['avif', 'webp', 'mp3', 'woff2', 'glb', 'png'] }
+
+    sourceSets { main { assets.srcDirs += layout.buildDirectory.dir('web').get().asFile } }
+
+    // Leftovers of the build tools that the app never reads.
+    packaging { resources { excludes += ['kotlin/**', 'META-INF/**', 'DebugProbesKt.bin'] } }
+
+    // The game has no libraries to report.
+    dependenciesInfo { includeInApk = false }
+
+    lint { checkReleaseBuilds = false }
+}
+
+/** The finished web game ("npm run build") becomes the content of the app. */
+def copyGame = tasks.register('copyGame', Sync) {
+    from('../../dist') { exclude 'sw.js', 'manifest.webmanifest', 'icon*.png' }
+    into layout.buildDirectory.dir('web/www')
+    doFirst {
+        if (!file('../../dist/index.html').exists()) throw new GradleException('Build the game first: npm run build')
+    }
+}
+tasks.named('preBuild') { dependsOn copyGame }
