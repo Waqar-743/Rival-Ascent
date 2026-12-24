@@ -88,6 +88,11 @@ npm test         # fight rules and input
 npm run build    # website in dist/, plus one offline HTML file in the folder above
 ```
 
+### Web page
+
+Every change to the game on `main` is tested, built and published at
+<https://waqar-743.github.io/Rival-Ascent/> by [pages.yml](.github/workflows/pages.yml).
+
 ### Android app
 
 [android/](android) is a small app around the web game. All files are inside it, and it has no internet permission.
@@ -116,6 +121,7 @@ keyAlias=...
 | `npm test` | Fight rules, balance and input |
 | `node tools/qa/controls.mjs <url>/#test <folder>` | Mouse, keyboard and touch controls in a real browser |
 | `node tools/qa/full.mjs <folder>` | Every fighter in every arena, in the offline file |
+| `node tools/qa/update.mjs` | A player comes back after an update of the web page, then plays without internet |
 | `bash tools/qa/android.sh <folder>` | The debug app on a connected phone or emulator, played with real taps |
 
 ### Google Colab
