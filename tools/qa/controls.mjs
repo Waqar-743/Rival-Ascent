@@ -110,6 +110,18 @@ for (const [n, size, set, touch] of [['1366', [1366, 768], {}], ['1920', [1920, 
   await p.evaluate(() => { navigator.getGamepads()[0].buttons[2].pressed = false }); await p.touchscreen.tap(200, 200); await p.waitForTimeout(200); ok('finger brings it back', (await shown()) === 'true,true', await shown())
   await p.context().close()
 }
+{ // a tap leaves the button in its own colour; a thumb that stays on the stick walks on in the next round
+  const p = await open([915, 412], {}, 'single', true), cdp = await p.context().newCDPSession(p), s = await mid(p, '.touch .stick')
+  const look = (a) => p.evaluate((a) => { const c = getComputedStyle(document.querySelector('.touch .' + a)); return c.backgroundImage.slice(0, 15) + c.backgroundColor }, a), before = await look('punch')
+  await p.locator('.touch .punch').tap(); await p.waitForTimeout(300); ok('own colour after a tap', before === await look('punch') && before.startsWith('radial-gradient'), await look('punch'))
+  const held = { x: s[0] + 40, y: s[1], id: 1 }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...held, x: s[0] }] }); await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [held] })
+  await p.evaluate(() => { __game.match.fighters[1].hp = 1; __game.match.clock = 0.2; window.__round = __game.match.round })
+  await p.waitForFunction(() => { document.querySelector('[data-id=skip]')?.click(); return __game.match.round > __round && __game.match.phase === 'fight' }, null, { timeout: 60000 }); await p.waitForTimeout(350)
+  ok('held stick walks on', (await st(p)).v > 0.2 || (await st(p)).mode !== 'free', JSON.stringify(await st(p)))
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await p.waitForTimeout(500); ok('letting go stops', (await p.evaluate(() => [__game.flow, document.querySelector('.touch .stick i').style.transform].join())).endsWith('translate(0%, 0%)'), await p.evaluate(() => document.querySelector('.touch .stick i').style.transform))
+  await p.context().close()
+}
 { // leaving the page pauses the fight
   const p = await open([915, 412], {}, 'training', true)
   await p.evaluate(() => { Object.defineProperty(document, 'hidden', { get: () => true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')) }); await p.waitForTimeout(200)
