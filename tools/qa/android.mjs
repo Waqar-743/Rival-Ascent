@@ -109,7 +109,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   await step('buttons', async () => {
     await p.run('window.__calm = true;' + spy)
     for (const [name, want] of [['punch', 'punch'], ['kick', 'kick'], ['low', 'low'], ['guard', 'guarding'], ['dodge', 'dodge'], ['jump', 'air'], ['special', 'special']]) {
-      await calm(0); await p.run('__seen[0].clear()'); await p.hold('.touch .' + name, 150)
+      await calm(0); await p.run('__seen[0].clear()'); await p.hold('.touch .' + name, name === 'guard' ? 1200 : 150)
       const v = await p.until(`__seen[0].has("${want}")`, 20); if (name === 'special') await shot('special'); ok('button ' + name, v, await p.run('[...__seen[0]].join()'))
     }
     await calm(0); await p.run('__seen[0].clear()'); await p.hold('.touch .stick', 1500, 0, -320); ok('stick moves and runs', await p.run('__seen[0].has("moves") && __seen[0].has("sprint")'), await p.run('[...__seen[0]].join()'))
