@@ -133,6 +133,8 @@
 .duo .touch:last-child{left:51%}
 /* words move up when both players' buttons fill the lower part */
 .ra .match:has(.duo) .hint,.ra:has(.duo) aside{bottom:auto;top:27%}
+/* the big banner says the same words */
+.ra:has(.duo):has(.announce:not(:empty)) aside{display:none}
 
 /* ── help page on a phone ── */
 .ra .help{display:grid;grid-template-columns:1fr 1fr;gap:.55em 1.3em;margin:.35em 0}
