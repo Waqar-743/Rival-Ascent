@@ -35,8 +35,8 @@
  mask:radial-gradient(farthest-side,#0000 calc(100% - .1em),#000 calc(100% - .085em))
 }
 .act.special:before{background:conic-gradient(#ffd23c var(--energy,0%),#0000 0)}
-.charged .act.special{--hi:#fff3b0;--c:#ffc526;--lo:#b56a00;color:#2b1503;animation:ready 1s ease-in-out infinite alternate}
-@keyframes ready{to{filter:brightness(1.16) drop-shadow(0 0 .13em #ffc526)}}
+.charged .act.special{--hi:#fff3b0;--c:#ffc526;--lo:#b56a00;color:#2b1503;animation:ready .7s ease-in-out infinite alternate}
+@keyframes ready{to{scale:1.07}}
 .ra.still .charged .act.special{animation:none}
 /* kick: the ring shows the charge and the green moment to let go */
 .act.kick:before{opacity:0;background:conic-gradient(#0000 calc(var(--power,0%) - 5%),#fff 0 var(--power,0%),#0000 0),conic-gradient(#3b3d49 var(--start),#38dd55 0 var(--end),#3b3d49 0)}
