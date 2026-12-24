@@ -7,5 +7,7 @@ export const launch = () => chromium.launch(soft
   : { channel: 'chrome', headless: true, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio'] })
 /** Software drawing takes seconds for one frame. Without it the fight, the menus and the sound run at full speed. */
 export async function quick(p) {
-  if (soft) await p.evaluate(() => { __game.stage.render = () => {} })
+  if (!soft) return
+  p.setDefaultTimeout(180000) // a busy machine needs its time for a picture
+  await p.evaluate(() => { __game.stage.render = () => {} })
 }
