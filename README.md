@@ -10,6 +10,10 @@
 </p>
 
 <p align="center">
+  <a href="https://waqar-743.github.io/Rival-Ascent/"><img src="https://img.shields.io/badge/Play_now-in_your_browser-d64229?style=for-the-badge" alt="Play now in your browser"></a>
+</p>
+
+<p align="center">
   <a href="https://github.com/Waqar-743/Rival-Ascent/releases/latest"><img src="https://img.shields.io/github/v/release/Waqar-743/Rival-Ascent?label=download&color=d64229" alt="Newest release"></a>
   <a href="https://github.com/Waqar-743/Rival-Ascent/actions/workflows/check.yml"><img src="https://github.com/Waqar-743/Rival-Ascent/actions/workflows/check.yml/badge.svg" alt="Build status"></a>
   <img src="https://img.shields.io/badge/Android-8.0%2B-3ddc84" alt="Android 8.0 or newer">
@@ -19,7 +23,10 @@
 
 ## Play
 
-Get the files from the [newest release](https://github.com/Waqar-743/Rival-Ascent/releases/latest).
+**[Play in the browser](https://waqar-743.github.io/Rival-Ascent/)** on a computer, phone or tablet. There is nothing to install, and after the first
+visit it also starts without internet.
+
+Or get the files from the [newest release](https://github.com/Waqar-743/Rival-Ascent/releases/latest):
 
 | Device | File | How |
 | --- | --- | --- |
