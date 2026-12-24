@@ -1,0 +1,231 @@
+﻿import type { UIHost, GameEvent, MatchConfig, MatchState } from '../contract'
+import { STAR_MIN, STAR_MAX, CHARGE_SECONDS } from '../sim'
+import { FIGHTERS } from '../data'
+import { face, icon } from './art'
+import { createControls } from './controls'
+import { touchScreen as touch } from '../device'
+type Tip = 'star' | 'guard' | 'special'
+const seen = new Set<Tip>()
+try {
+  for (const key of ['star', 'guard', 'special'] as const)
+    if (localStorage.getItem('ra.' + key) === '1') seen.add(key)
+} catch {}
+function remember(key: Tip) {
+  if (seen.has(key)) return
+  seen.add(key)
+  try {
+    localStorage.setItem('ra.' + key, '1')
+  } catch {}
+}
+export function makeHud(el: HTMLElement, host: UIHost, pause: () => void) {
+  el.innerHTML = `<div class="clock"></div><button class="pauseBtn" aria-label="Pause">${icon('pause')}</button><div class="announce" role="status"></div><div class="hint"></div><div class="touch"></div>`
+  const get = (q: string) => el.querySelector<HTMLElement>(q)!
+  const clock = get('.clock'),
+    announce = get('.announce'),
+    hint = get('.hint'),
+    layer = get('.touch')
+  get('.pauseBtn').onclick = pause
+  let controls: ReturnType<typeof createControls> | undefined
+  let ended = false
+  let sides: ReturnType<typeof side>[] | undefined,
+    time = -1,
+    hits = 0,
+    quietUntil = 0,
+    hideAt = 0,
+    nextAt = 0,
+    training = false
+  const subtitle = el.parentElement?.querySelector('aside')
+  let specialReady = false
+  let current: Tip | null = null
+  function dismiss() {
+    if (!current) return
+    current = null
+    hint.textContent = ''
+    nextAt = performance.now() + 1200
+  }
+  function teach(m: MatchState, c: MatchConfig) {
+    const now = performance.now(),
+      p = m.fighters[0],
+      r = m.fighters[1]
+    const idle = p.mode === 'free' && p.grounded && !p.guarding && !p.sprinting && p.charge < 0
+    const range = FIGHTERS[p.id].moves.kick.range
+    const near = (p.pos.x - r.pos.x) ** 2 + (p.pos.z - r.pos.z) ** 2 <= range * range
+    if (m.phase !== 'fight' || now < quietUntil) {
+      dismiss()
+      return
+    }
+    if (current) {
+      if (
+        now >= hideAt ||
+        (current === 'star' && (!near || !idle || p.vel.x ** 2 + p.vel.z ** 2 >= 0.05)) ||
+        (current === 'special' && p.energy < 100) ||
+        (current === 'guard' && p.guarding)
+      )
+        dismiss()
+      return
+    }
+    if (now < nextAt || !idle || subtitle?.textContent) return
+    const pad = host.input.device === 'gamepad',
+      wasd = c.mode === 'versus' || host.settings.scheme === 'wasd'
+    if (specialReady && p.energy >= 100 && !seen.has('special')) {
+      current = 'special'
+      hint.textContent =
+        'Energy full! Press ' + (pad ? 'LB' : touch ? 'Special' : wasd ? 'U' : 'E') + ' for your special'
+    } else if (hits >= 2 && !seen.has('guard')) {
+      current = 'guard'
+      hint.textContent = 'Tap ' + (pad ? 'RB' : touch ? 'Guard' : 'Space') + ' just before impact to parry'
+    } else if (near && !seen.has('star') && p.vel.x ** 2 + p.vel.z ** 2 < 0.05) {
+      current = 'star'
+      hint.textContent =
+        'Hold ' + (pad ? 'A' : touch ? 'Kick' : wasd ? 'K' : 'D') + ' to charge, release in the green'
+      hint.title = 'Full charge in ' + CHARGE_SECONDS + 's'
+    }
+    if (current) {
+      remember(current)
+      hideAt = now + 4800
+    }
+  }
+  function side(i: number, c: MatchConfig) {
+    const f = FIGHTERS[c.fighters[i]],
+      box = document.createElement('div')
+    box.className = 'side s' + i
+    if (i && c.mode !== 'versus') box.classList.add('cpu')
+    box.style.setProperty('--tone', f.color)
+    box.innerHTML = `<div class="strip"><div class="avatar">${face(f.id)}<svg viewBox="0 0 100 100"><path d="M5 52A45 45 0 0 0 95 52" pathLength="100" fill="none" stroke="#fff9db" stroke-width="7"/></svg></div>
+ <div class="bars"><div class="name">${f.name} <small>${i ? (c.mode === 'versus' ? 'P2' : 'CPU') : 'P1'}</small><b></b></div><div class="hp"><i></i><i></i></div><div class="energy"><i></i></div><em>Special ready</em></div></div>
+ <div class="combo"></div><div class="call"></div><div class="charge" hidden><strong></strong><div><i style="left:${STAR_MIN * 100}%;width:${(STAR_MAX - STAR_MIN) * 100}%"></i><u></u></div></div>`
+    el.append(box)
+    const q = (s: string) => box.querySelector<HTMLElement>(s)!
+    const hp = q('.hp i:last-child'),
+      trail = q('.hp i'),
+      energy = q('.energy i'),
+      arc = q('path'),
+      pips = q('b'),
+      meter = q('.charge'),
+      mark = q('u'),
+      label = q('strong'),
+      combo = q('.combo'),
+      call = q('.call')
+    // the buttons of this player, if they are on the screen
+    const pads = controls!.panels[i]
+    let h = -1,
+      en = -1,
+      st = -1,
+      w = -1,
+      ch = -1,
+      star = false
+    return {
+      combo,
+      call,
+      tick(m: MatchState) {
+        const a = m.fighters[i]
+        if (w !== m.wins[i]) {
+          w = m.wins[i]
+          pips.innerHTML = '<i></i>'.repeat(w) + '<i class="empty"></i>'.repeat(Math.max(0, c.target - w))
+        }
+        if (h !== a.hp) {
+          trail.style.transition = h < a.hp ? 'none' : 'transform .4s .22s'
+          h = a.hp
+          trail.style.transform = hp.style.transform = 'scaleX(' + h / 100 + ')'
+          box.classList.toggle('danger', h <= 22)
+        }
+        if (en !== a.energy) {
+          en = a.energy
+          energy.style.transform = 'scaleX(' + en / 100 + ')'
+          box.classList.toggle('ready', en >= 100)
+          pads?.style.setProperty('--energy', en + '%')
+          pads?.classList.toggle('charged', en >= 100)
+        }
+        if (st !== Math.round(a.stamina)) {
+          st = Math.round(a.stamina)
+          arc.setAttribute('stroke-dasharray', st + ' 100')
+        }
+        if (ch !== a.charge) {
+          ch = a.charge
+          if (meter.hidden !== ch < 0) meter.hidden = ch < 0
+          if (ch >= 0) {
+            mark.style.left = ch * 100 + '%'
+            const green = ch >= STAR_MIN && ch <= STAR_MAX
+            const msg = green ? 'Release!' : ch > STAR_MAX ? 'Late' : 'Charge'
+            if (label.textContent !== msg) label.textContent = msg
+            if (meter.classList.contains('green') !== green) meter.classList.toggle('green', green)
+          }
+          pads?.style.setProperty('--power', Math.max(ch, 0) * 100 + '%')
+          pads?.classList.toggle('charging', ch >= 0)
+        }
+        if (a.attack?.star && !star) {
+          flash(call, 'Star strike!')
+          if (!i) remember('star')
+        }
+        star = !!a.attack?.star
+      },
+    }
+  }
+  function flash(node: HTMLElement, msg: string) {
+    if (node === announce) {
+      quietUntil = performance.now() + 1100
+      dismiss()
+    }
+    node.classList.toggle('star', msg === 'Star strike!')
+    node.textContent = msg
+    node.getAnimations().forEach((a) => a.cancel())
+    node.animate(
+      [
+        { opacity: 1, scale: host.settings.reducedMotion ? '1' : '1.18' },
+        { opacity: 1, scale: '1', offset: 0.16 },
+        { opacity: 1, offset: 0.72 },
+        { opacity: 0 },
+      ],
+      { duration: 1100, fill: 'forwards' },
+    )
+  }
+  return {
+    dispose() { controls?.dispose() },
+    get ended() {
+      return ended
+    },
+    tick(m: MatchState, c: MatchConfig, _dt: number) {
+      controls ??= createControls(layer, host, touch, c.mode === 'versus')
+      controls.update(m, c)
+      ended = m.phase === 'matchEnd'
+      if (!sides) {
+        sides = [side(0, c), side(1, c)]
+        training = c.mode === 'training'
+      }
+      const n = Math.ceil(m.clock)
+      if (n !== time) {
+        time = n
+        clock.textContent = training ? '–' : String(n)
+      }
+      sides[0].tick(m)
+      sides[1].tick(m)
+      if (!training && m.fighters[0].energy >= 100) specialReady = true
+      if (current || seen.size < 3) teach(m, c)
+    },
+    event(e: GameEvent) {
+      if (e.type === 'energyFull' && e.side === 0) specialReady = true
+      if (e.type === 'hit' && e.target === 0) hits++
+      if (e.type === 'parry' && e.side === 0) remember('guard')
+      if (e.type === 'specialStart' && e.side === 0) remember('special')
+      switch (e.type) {
+        case 'roundIntro':
+          return flash(announce, e.final ? 'Final round' : 'Round ' + e.round)
+        case 'fight':
+          return flash(announce, 'Fight!')
+        case 'ko':
+          return flash(announce, 'K.O.')
+        case 'timeUp':
+          return flash(announce, 'Time up')
+      }
+      if (!sides || !('side' in e)) return
+      const a = sides[e.side]
+      if (e.type === 'hit') {
+        if (e.combo > 1) flash(a.combo, e.combo + ' hits')
+        if (e.star || e.counter) flash(a.call, e.star ? 'Star strike!' : 'Counter!')
+      }
+      if (e.type === 'specialStart') flash(a.call, FIGHTERS[e.id].moves.special.name)
+      if (e.type === 'parry') flash(a.call, 'Parry!')
+      if (e.type === 'notReady') flash(a.call, 'Need energy')
+    },
+  }
+}

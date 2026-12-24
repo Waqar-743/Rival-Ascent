@@ -1,0 +1,54 @@
+﻿.ra .arena article {
+  width: min(46vw, 77vh);
+  gap: .46em;
+}
+.ra .arena h1 { font-size: 2.6em }
+.ra .places {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .39em;
+  transform: skew(-3deg);
+}
+.ra .places button {
+  flex-direction: column;
+  gap: .24em;
+  padding: .19em .19em .38em;
+  font: 400 1em/1.18 Anton, sans-serif;
+  text-transform: uppercase;
+  text-align: center;
+  background: var(--ink);
+  color: var(--paper);
+}
+.ra .places button:is(.chosen,:focus,:hover) {
+  background: var(--lime);
+  color: var(--ink);
+  box-shadow: 0 0 0 2px var(--ink);
+}
+.ra .places button:focus-visible { outline: 2px solid #ae331d; outline-offset: 2px }
+.ra .places span {
+  width: 100%;
+  aspect-ratio: 16/9;
+  display: block;
+  background: var(--places) var(--pos) / 300% 300%;
+  border-bottom: .16em solid var(--accent);
+}
+.ra .arena p { min-height: 2.64em }
+@media (max-height: 590px) and (orientation: landscape) {
+  .ra .arena article { width: max(47vw, 325px); gap: .29em }
+  .ra .arena h1 { font-size: 1.68em }
+  .ra .places span { height: 9.5vh; aspect-ratio: auto; overflow: hidden; background: none }
+  .ra .places span::before {
+    content: '';
+    display: block;
+    aspect-ratio: 16/9;
+    transform: translateY(calc(4.75vh - 50%));
+    background: var(--places) var(--pos) / 300% 300%;
+  }
+  .ra .arena p { min-height: 1.32em; font-size: .96em }
+  .ra .arena .action { font-size: 1.2em }
+}
+@media (orientation: portrait) {
+  .ra .arena article { width: 100%; gap: .38em }
+  .ra .arena h1 { font-size: 2em }
+  .ra .places button { font-size: min(3.51vw, 1.75vh) }
+}

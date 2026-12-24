@@ -1,0 +1,584 @@
+﻿import type { UI, UIHost, Screen, ResultInfo, Settings, FighterId, Difficulty } from '../contract'
+import { ARENA_ORDER, ARENAS, FIGHTERS, FIGHTER_ORDER, ladderRivals, DIFFICULTIES } from '../data'
+import { loadObjectURL } from '../assets'
+import challengers from './challengers.webp?url'
+import roster from './roster.webp?url'
+import { face, icon, logo, sprite } from './art'
+import { makeHud } from './match'
+import { inApp, touchScreen } from '../device'
+import './ui.css'
+import places from './places.webp?url'
+import './places.css'
+
+type Page = Screen | 'settings' | 'controls' | 'moves' | 'pause'
+type Choice = Parameters<UIHost['start']>[0]
+const modes = ['ladder', 'single', 'versus', 'training'] as const
+const labels = ['Ladder', 'Single fight', 'Two players', 'Training', 'How to play', 'Settings']
+const keys = [
+  ['Move', 'Arrows', 'WASD', 'Stick / D-pad', 'Arrows'],
+  ['Sprint / dodge', 'Shift / W', 'Shift', 'RT / B', 'R Shift'],
+  ['Quick strike', 'S', 'J', 'X', '1', 'Punch'],
+  ['Kick', 'D', 'K', 'A', '2', 'Kick'],
+  ['Technique', 'A', 'L', 'Y', '3', 'Low'],
+  ['Special', 'E', 'U', 'LB', '4', 'Special'],
+  ['Guard', 'Space', 'Space', 'RB', '5'],
+  ['Jump', 'Q', 'I', 'LT', '6'],
+  ['Pause', 'Esc / P', 'Esc / P', 'Start', 'Esc / P'],
+]
+/** The help page for thumbs. */
+const thumbs = [
+  ['punch', 'Quick strike. Three in a row end in a finisher.'],
+  ['kick', 'Tap to kick. Hold, then let go in the green for a Star Strike.'],
+  ['low', 'Your own technique, different for every fighter.'],
+  ['guard', 'Hold to block. Tap just before a hit to parry.'],
+  ['dodge', 'Slip out of the way.'],
+  ['jump', 'Over sweeps and low kicks.'],
+  ['special', 'Glows when your energy is full.'],
+]
+const options: Record<keyof Settings, string> = {
+  quality: 'Graphics',
+  master: 'Master volume',
+  music: 'Music',
+  sfx: 'Effects',
+  voice: 'Voice',
+  scheme: 'Keyboard',
+  captions: 'Subtitles',
+  shake: 'Camera shake',
+  reducedMotion: 'Reduced motion',
+  leftHanded: 'Swap sides',
+  onScreen: 'On-screen controls',
+}
+const modesFor = { quality: ['auto', 'low', 'medium', 'high'], scheme: ['arrows', 'wasd'] }
+const button = (id: string, label: string, cls = '') => `<button class="${cls}" data-id="${id}">${label}</button>`
+const back = button('back', icon('back') + ' Back', 'back')
+const head = (title: string, tag: string) => `<small>${tag}</small><h1>${title}</h1>`
+const row = (id: string, label: string, value: string | number) =>
+  button(id, `${label}<b>‹ &nbsp; ${value} &nbsp; ›</b>`, 'row')
+const wrap = (i: number, n: number) => (i + n) % n
+export function createUI(root: HTMLElement, host: UIHost): UI {
+  const s = host.settings
+  s.onScreen ??= true
+  let lastMode = ''
+  const choice: Choice = { mode: 'single', player: 'ember', rival: 'tide', arena: 'shrine', difficulty: 1 }
+  try {
+    const v = JSON.parse(localStorage.getItem('ra.picks') || '{}')
+    if (
+      FIGHTER_ORDER.includes(v.player) &&
+      FIGHTER_ORDER.includes(v.rival) &&
+      ARENA_ORDER.includes(v.arena) &&
+      modes.includes(v.mode) &&
+      Number.isInteger(v.difficulty) &&
+      DIFFICULTIES[v.difficulty]
+    ) {
+      Object.assign(choice, v)
+      lastMode = choice.mode
+    }
+  } catch {}
+  root.classList.add('ra')
+  root.innerHTML = sprite + '<main></main><aside role="status"></aside><address>Rotate for landscape</address>'
+  const main = root.querySelector('main')!,
+    sub = root.querySelector('aside')!
+  void loadObjectURL(challengers, 'image/webp')
+    .then(u => root.style.setProperty('--challengers', `url("${u}")`)).catch(() => {})
+  void loadObjectURL(roster, 'image/webp')
+    .then((u) => root.style.setProperty('--atlas', `url("${u}")`))
+    .catch(() => {})
+  let screen: Screen = 'loading',
+    page: Page = screen,
+    paused = false,
+    result: ResultInfo,
+    filmKey = '',
+    focusId = '',
+    pad = false
+  let pair: [FighterId, FighterId] = [choice.player, choice.rival]
+  let hud: ReturnType<typeof makeHud> | undefined
+  const selected = () => (page === 'rival' ? choice.rival : choice.player)
+  const buttons = () => Array.from(main.querySelectorAll('button'))
+  function focus(id: string) {
+    const all = buttons()
+    const b = all.find((x) => x.dataset.id === id) ?? all[0]
+    b?.focus({ preventScroll: true })
+    if (b) b.scrollIntoView({ block: 'nearest' })
+  }
+  function moves(id: FighterId, p2 = false) {
+    const f = FIGHTERS[id],
+      k = pad ? 3 : touchScreen ? 5 : p2 ? 4 : choice.mode === 'versus' || s.scheme === 'wasd' ? 2 : 1
+    return `<div class="moves">${[f.moves.punch, f.moves.heavy, f.moves.kick, f.moves.low, f.moves.special].map((m, i) => `<div>${icon(i === 1 ? 'punch' : m.slot)} ${m.name}<kbd>${keys[[2, 2, 3, 4, 5][i]][k]}${i === 1 ? ' ×3' : ''}</kbd></div>`).join('')}</div>`
+  }
+  function pick() {
+    const id = selected(),
+      f = FIGHTERS[id],
+      second = page === 'rival'
+    const title = second ? (choice.mode === 'versus' ? 'Player two' : 'Choose rival') : 'Choose fighter'
+    return (
+      head(title, labels[modes.indexOf(choice.mode)] + ' / 0' + (second ? 2 : 1)) +
+      `<div class="faces">${FIGHTER_ORDER.map((x) => button(x, face(x) + `<span>${FIGHTERS[x].name}</span>`, x === id ? 'selected' : '')).join('')}</div>
+ <section style="--tone:${f.color}"><h2>${f.name} <em>${f.style}</em></h2>
+ <div class="stats">${Object.entries(f.stats)
+   .map(
+     ([k, n], i) =>
+       `<div>${icon(['punch', 'dodge', 'kick', 'guard'][i])}${k}<i role="img" aria-label="${n} out of five" style="--n:${n}"></i></div>`,
+   )
+   .join('')}</div>
+ ${moves(id, second && choice.mode === 'versus')}<p class="tactic">${f.tagline}</p></section>` +
+      button('go', second ? 'Choose arena' : choice.mode === 'ladder' ? 'View ladder' : 'Confirm fighter', 'action')
+    )
+  }
+  function map(ids: FighterId[], n: number) {
+    return `<div class="route">${ids.map((x, i) => `<div class="${i < n ? 'done' : i === n ? 'now' : ''}">${face(x)}${i < n ? 'Won' : FIGHTERS[x].name}</div>`).join('')}</div>`
+  }
+  function panel(): string {
+    switch (page) {
+      case 'menu':
+        return (
+          logo +
+          labels
+            .map((l, i) =>
+              button(
+                [...modes, 'controls', 'settings'][i],
+                icon([...modes, 'controls', 'settings'][i]) + l,
+                'item',
+              ),
+            )
+            .join('')
+        )
+      case 'fighter':
+      case 'rival':
+        return pick()
+      case 'arena':
+      case 'ladder': {
+        const ladder = page === 'ladder'
+        return (
+          head(
+            ladder ? 'The ladder' : 'Choose arena',
+            labels[modes.indexOf(choice.mode)] + ' / 0' + (ladder ? 2 : 3),
+          ) +
+          (ladder
+            ? map(
+                ladderRivals(choice.player),
+                0,
+              ) + '<p>Win four fights. The final rival fights one difficulty higher, up to Nightmare.</p>' +
+                row('openingArena', 'First arena', ARENAS[choice.arena].name)
+            : '<div class="places">' + ARENA_ORDER.map((x, i) =>
+                button(x, `<span style="--pos:${(i % 3) * 50}% ${Math.floor(i / 3) * 50}%;--accent:${ARENAS[x].accent}"></span>${ARENAS[x].name}`,
+                  x === choice.arena ? 'chosen' : ''),
+              ).join('') + `</div><p>${ARENAS[choice.arena].blurb}</p>`) +
+          (ladder || choice.mode === 'single'
+            ? row('difficulty', 'Difficulty', DIFFICULTIES[choice.difficulty])
+            : '') +
+          button('go', 'Fight', 'action')
+        )
+      }
+      case 'pause':
+        return (
+          head('Paused', FIGHTERS[pair[0]].name + ' / ' + FIGHTERS[pair[1]].name) +
+          ['Resume', 'Settings', 'Controls', 'Move list', 'Restart', 'Quit']
+            .map((l, i) => button(['resume', 'settings', 'controls', 'moves', 'restart', 'quit'][i], l, 'item'))
+            .join('')
+        )
+      case 'settings':
+        return (
+          head('Settings', 'Options') +
+          (Object.keys(options) as (keyof Settings)[])
+            .filter((k) => !touchScreen || (k !== 'scheme' && k !== 'onScreen'))
+            .map((k) => {
+              const v = s[k]!
+              return row(
+                k,
+                options[k],
+                typeof v === 'number' ? Math.round(v * 100) + '%' : typeof v === 'boolean' ? (v ? 'On' : 'Off') : v,
+              )
+            })
+            .join('') +
+          (inApp || !document.fullscreenEnabled ? '' : button('full', icon('full') + ' Fullscreen', 'row')) +
+          '<p>Voices: Kenney, HaelDB (CC0) and SkyRae, “Female Warrior Grunts”, OpenGameArt (CC BY 3.0), edited.</p>'
+        )
+      case 'controls':
+        if (touchScreen && !pad)
+          return (
+            head('How to play', 'Controls') +
+            '<div class="help"><div><span class="stick"><i></i></span><span><b>Stick</b>Drag to move. Hold it at the edge to run.</span></div>' +
+            thumbs.map(([id, text]) => `<div><i class="act ${id}">${icon(id)}</i><span><b>${id}</b>${text}</span></div>`).join('') +
+            '</div><p>Two players share this screen: player one has the left half, player two the right. Game pads work too.</p>'
+          )
+        return (
+          head('How to play', 'Controls') +
+          `<table><thead><tr><th>Action</th><th>${icon('keys')} Arrows</th><th>WASD</th><th>${icon('pad')} Pad</th><th>P2 Num</th></tr></thead><tbody>${keys.map((r) => '<tr>' + r.map((x) => '<td>' + x + '</td>').join('') + '</tr>').join('')}</tbody></table>
+ <p>Hold kick and release in green for a Star Strike. Chain three quick strikes for a finisher. Special needs full energy.</p><p>Hold sprint to run, tap to dodge. Guard just before impact to parry. In two players, P1 uses WASD and P2 uses arrows and the number pad.</p><p>Mouse only: click the keys and drag the round stick. Turn on Keep moving to walk while you attack.</p>`
+        )
+      case 'moves':
+        return (
+          head('Move list', 'Pause') +
+          pair
+            .map((x, i) => '<h2>' + FIGHTERS[x].name + '</h2>' + moves(x, !!i && choice.mode === 'versus') + '<p class="tactic">' + FIGHTERS[x].tagline + '</p>')
+            .join('')
+        )
+      case 'result': {
+        const { won, mode, score, stats, ladder, player, rival } = result
+        return (
+          head(
+            mode === 'versus'
+              ? won
+                ? 'P1 wins'
+                : 'P2 wins'
+              : ladder?.cleared
+                ? 'Champion'
+                : won
+                  ? 'Victory'
+                  : 'Defeat',
+            FIGHTERS[player].name + '   ' + score.join(' – ') + '   ' + FIGHTERS[rival].name,
+          ) +
+          (ladder ? map(ladder.rivals, ladder.index + Number(won)) : '') +
+          `<div class="summary">${[stats.damage, stats.bestCombo, stats.stars, stats.parries, stats.seconds].map((v, i) => `<div>${['Damage', 'Best combo', 'Star strikes', 'Parries', 'Time'][i]}<b>${Math.round(v)}${i === 4 ? 's' : ''}</b></div>`).join('')}</div>` +
+          (won && ladder && !ladder.cleared ? button('next', 'Next fight', 'action') : '') +
+          button('restart', 'Rematch', 'item') +
+          button('quit', 'Main menu', 'item')
+        )
+      }
+      default:
+        return ''
+    }
+  }
+  const inset = { left: 0, bottom: 0 }
+  function measurePanel() {
+    const panel = main.querySelector('article')
+    const portrait = innerHeight >= innerWidth
+    inset.left = panel && !portrait ? panel.offsetWidth / innerWidth : 0
+    inset.bottom = panel && portrait ? panel.offsetHeight / innerHeight : 0
+  }
+  window.addEventListener('resize', measurePanel)
+  function draw(id = '') {
+    const switched = root.dataset.page !== page
+    inset.left = inset.bottom = 0
+    root.classList.toggle('still', s.reducedMotion)
+    root.dataset.page = page
+    main.className = page
+    if (page === 'loading') {
+      main.innerHTML = logo + '<progress max="1" value="0"></progress><small>Loading</small>'
+      return
+    }
+    if (page === 'title') {
+      main.innerHTML = logo + button('enter', touchScreen ? 'Tap to start' : 'Press any key / tap to start', 'action')
+      return
+    }
+    if (page === 'film') {
+      filmKey = ''
+      main.innerHTML = '<div class="caption"></div>' + button('skip', 'Skip ›', 'skip')
+      return
+    }
+    if (page === 'match') {
+      hud = makeHud(main, host, () => act('pause'))
+      return
+    }
+    main.innerHTML = `<article role="dialog" aria-modal="true" aria-label="${page}">${panel()}${['menu', 'pause', 'result'].includes(page) ? '' : back}</article>`
+    measurePanel()
+    if (switched && !s.reducedMotion) {
+      const slash = document.createElement('div')
+      slash.className = 'slash'
+      main.append(slash)
+      slash.onanimationend = () => slash.remove()
+    }
+    focus(
+      id ||
+        (['fighter', 'rival'].includes(page)
+          ? selected()
+          : page === 'arena'
+            ? choice.arena
+            : page === 'ladder'
+              ? 'go'
+              : ''),
+    )
+  }
+  let thumbnails: Promise<void> | undefined
+  function show(next: Screen) {
+    paused = false
+    screen = page = next
+    hud?.dispose()
+    hud = undefined
+    sub.textContent = ''
+    if (next === 'match') pair = [choice.player, choice.rival]
+    if (next === 'fighter' || next === 'rival') host.previewFighter(selected())
+    if (next === 'ladder') host.previewArena(choice.arena)
+    if (next === 'arena') {
+      thumbnails ??= loadObjectURL(places, 'image/webp')
+        .then((url) => root.style.setProperty('--places', `url("${url}")`))
+        .catch(() => { thumbnails = undefined })
+      host.previewArena(choice.arena)
+    }
+    draw(next === 'menu' ? lastMode : '')
+  }
+  function act(id: string, d = 1) {
+    if (!id) return
+    host.sound(id === 'back' ? 'back' : id === 'enter' ? 'start' : 'confirm')
+    if (id === 'enter') return host.enter()
+    if (id === 'skip') return host.skip()
+    if (id === 'pause' && hud?.ended) return
+    if (id === 'pause') {
+      sub.textContent = ''
+      paused = true
+      host.pause(true)
+      hud?.dispose()
+      page = 'pause'
+      draw()
+      return
+    }
+    if (id === 'resume') {
+      paused = false
+      page = 'match'
+      host.pause(false)
+      draw()
+      return
+    }
+    if (id === 'quit') return host.quit()
+    if (id === 'restart') return host.rematch()
+    if (id === 'next') return host.next()
+    if (id === 'full') return host.fullscreen()
+    if (id === 'settings' || id === 'controls' || id === 'moves') {
+      focusId = id
+      page = id
+      draw()
+      return
+    }
+    if (id === 'back') {
+      if (page === 'pause') return act('resume')
+      if (page !== screen) {
+        page = paused ? 'pause' : screen
+        draw(focusId)
+        return
+      }
+      if (page === 'fighter') return host.quit()
+      if (page === 'rival' || page === 'ladder') return show('fighter')
+      if (page === 'arena') return show('rival')
+      if (page === 'result') return host.quit()
+      return
+    }
+    if (page === 'settings') {
+      const k = id as keyof Settings,
+        v = s[k]!
+      if (typeof v === 'number') Object.assign(s, { [k]: wrap(Math.round(v * 10) + d, 11) / 10 })
+      else if (typeof v === 'boolean') Object.assign(s, { [k]: !v })
+      else {
+        const a: string[] = modesFor[k as keyof typeof modesFor]
+        Object.assign(s, { [k]: a[wrap(a.indexOf(v) + d, a.length)] })
+      }
+      host.settingsChanged()
+      draw(id)
+      return
+    }
+    if (page === 'menu') {
+      choice.mode = id as Choice['mode']
+      lastMode = choice.mode
+      return show('fighter')
+    }
+    if (page === 'ladder' && id === 'openingArena') {
+      choice.arena = ARENA_ORDER[wrap(ARENA_ORDER.indexOf(choice.arena) + d, ARENA_ORDER.length)]
+      host.previewArena(choice.arena)
+      draw(id)
+      return
+    }
+    if (id === 'difficulty') {
+      choice.difficulty = wrap(choice.difficulty + d, 5) as Difficulty
+      draw(id)
+      return
+    }
+    if (page === 'fighter' || page === 'rival') {
+      if (id !== 'go' && id !== selected()) {
+        choice[page === 'fighter' ? 'player' : 'rival'] = id as FighterId
+        host.previewFighter(selected())
+        draw(id)
+        return
+      }
+      return show(page === 'rival' ? 'arena' : choice.mode === 'ladder' ? 'ladder' : 'rival')
+    }
+    if (page === 'arena' && id !== 'go' && choice.arena !== id) {
+      choice.arena = id as Choice['arena']
+      host.previewArena(choice.arena)
+      draw(id)
+      return
+    }
+    if (page === 'arena' || page === 'ladder') {
+      try {
+        localStorage.setItem('ra.picks', JSON.stringify(choice))
+      } catch {}
+      host.start({ ...choice })
+    }
+  }
+  // The title starts from a click anywhere, not only on its button.
+  root.onclick = (e) => {
+    const b = (e.target as Element).closest('button')
+    if (page === 'title') act('enter')
+    else if (b?.dataset.id)
+      act(
+        b.dataset.id,
+        b.classList.contains('row') &&
+          e.detail > 0 &&
+          e.clientX < (b.querySelector('b') ?? b).getBoundingClientRect().left + 24
+          ? -1
+          : 1,
+      )
+  }
+  /** The Back button of a phone. False: nothing to go back to, so the app may close. */
+  function goBack(): boolean {
+    if (page === 'loading' || page === 'title' || page === 'menu') return false
+    if (page === 'match') act('pause')
+    else act(page === 'film' ? 'skip' : 'back')
+    return true
+  }
+  function nav(key: string) {
+    if (page === 'loading') return false
+    if (page === 'title') {
+      act('enter')
+      return true
+    }
+    const escape = key === 'Escape' || key === 'KeyP'
+    if (page === 'match') {
+      if (escape) act('pause')
+      return escape
+    }
+    if (page === 'film') {
+      if (key === 'Tab') {
+        focus('skip')
+        return true
+      }
+      if (escape || key === 'Enter' || key === 'Space') act('skip')
+      return true
+    }
+    if (escape || key === 'Backspace') {
+      act('back')
+      return true
+    }
+    const all = buttons(),
+      i = all.indexOf(document.activeElement as HTMLButtonElement),
+      id = all[i]?.dataset.id || ''
+    if (key === 'Enter' || key === 'Space') {
+      act(id)
+      return true
+    }
+    const h = key === 'ArrowLeft' || key === 'ArrowRight',
+      d = key === 'ArrowLeft' || key === 'ArrowUp' || key === 'prev' ? -1 : 1
+    if ((page === 'fighter' || page === 'rival') && FIGHTER_ORDER.includes(id as FighterId) && (key === 'ArrowUp' || key === 'ArrowDown')) {
+      const next = FIGHTER_ORDER[FIGHTER_ORDER.indexOf(id as FighterId) + 3 * d]
+      if (next) act(next)
+      else focus(d > 0 ? 'go' : 'back')
+      return true
+    }
+    if (h && all[i]?.classList.contains('row') && id !== 'full') act(id, d)
+    else if (h && (page === 'fighter' || page === 'rival'))
+      act(FIGHTER_ORDER[wrap(FIGHTER_ORDER.indexOf(selected()) + d, FIGHTER_ORDER.length)])
+    else if (page === 'arena' && (h || key === 'ArrowUp' || key === 'ArrowDown') && i >= 0 && i < ARENA_ORDER.length) {
+      const n = h ? wrap(i + d, ARENA_ORDER.length) : i + 3 * d
+      if (n < 0) focus('back')
+      else if (n >= ARENA_ORDER.length) focus(choice.mode === 'single' ? 'difficulty' : 'go')
+      else if (ARENA_ORDER[n] === choice.arena) focus(choice.arena)
+      else act(ARENA_ORDER[n])
+    }
+    else if (h || ['ArrowUp', 'ArrowDown', 'Tab', 'prev'].includes(key)) {
+      const b = all[wrap(i + d, all.length)]
+      if (b) {
+        const target = b.dataset.id!
+        if (
+          (key === 'ArrowDown' || key === 'ArrowUp') &&
+          page === 'arena' &&
+          ARENA_ORDER.includes(target as Choice['arena']) &&
+          target !== choice.arena
+        )
+          act(target)
+        else if (
+          (key === 'ArrowDown' || key === 'ArrowUp') &&
+          (page === 'fighter' || page === 'rival') &&
+          FIGHTER_ORDER.includes(target as FighterId) &&
+          target !== selected()
+        )
+          act(target)
+        else {
+          host.sound('move')
+          b.focus()
+        }
+      }
+    } else return false
+    return true
+  }
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return
+      pad = false
+      if (e.repeat && !e.code.startsWith('Arrow')) {
+        if (page !== 'match') e.preventDefault()
+        return
+      }
+      if (nav(e.shiftKey && e.code === 'Tab' ? 'prev' : e.code)) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+      }
+    },
+    true,
+  )
+  let held = 0
+  return {
+    show,
+    back: goBack,
+    pause() { if (page === 'match') act('pause') },
+    inset,
+    get screen() {
+      return screen
+    },
+    progress(f) {
+      const p = main.querySelector('progress')
+      if (p) {
+        p.value = f
+        p.nextElementSibling!.textContent = 'Loading  ' + Math.round(f * 100) + '%'
+      }
+    },
+    hud(m, c, dt) {
+      pair = c.fighters
+      if (!paused) hud?.tick(m, c, dt)
+    },
+    event(e) {
+      if (!paused) hud?.event(e)
+    },
+    subtitle(t) {
+      const line = t || ''
+      if (sub.textContent !== line) sub.textContent = line
+    },
+    result(r) {
+      result = r
+      if (screen === 'result') draw()
+    },
+    film(c, kind) {
+      if (page !== 'film') return
+      const k = kind + JSON.stringify(c)
+      if (k === filmKey) return
+      filmKey = k
+      const el = main.querySelector<HTMLElement>('.caption')!
+      el.classList.toggle('right', c?.side === 1)
+      el.style.setProperty('--tone', c?.color || '#defa45')
+      el.innerHTML = c
+        ? head(c.title, c.kicker) + '<div>' + c.detail + '</div>'
+        : kind === 'replay'
+          ? '<small>Replay</small>'
+          : kind === 'victory'
+            ? '<h1>Victory</h1>'
+            : ''
+    },
+    update() {
+      let mask = 0
+      for (const g of navigator.getGamepads?.() || []) {
+        if (!g) continue
+        for (let i = 0; i < 16; i++) if (g.buttons[i]?.pressed) mask |= 1 << i
+        if (g.axes[0] < -0.6) mask |= 1 << 14
+        if (g.axes[0] > 0.6) mask |= 1 << 15
+        if (g.axes[1] < -0.6) mask |= 1 << 12
+        if (g.axes[1] > 0.6) mask |= 1 << 13
+      }
+      const edge = mask & ~held
+      held = mask
+      if (!edge) return
+      pad = true
+      if (edge & 512) nav(page === 'match' || paused ? 'Escape' : 'Enter')
+      else if (page === 'title' || edge & 1) nav('Enter')
+      else if (edge & 2) nav('Backspace')
+      else if (edge & 61440) nav(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'][31 - Math.clz32(edge) - 12])
+    },
+  }
+}
