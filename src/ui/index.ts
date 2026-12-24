@@ -514,6 +514,8 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
     },
     true,
   )
+  // A finger on the glass brings the pages for fingers back after a game pad was used.
+  window.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') pad = false }, true)
   let held = 0
   return {
     show,
