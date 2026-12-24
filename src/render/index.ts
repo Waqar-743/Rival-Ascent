@@ -67,6 +67,43 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   }
   const shrink = step('frame', 'gl_FragColor=vec4(soft(0.,1.),1.);'),
     halo = step('small', 'vec3 g=soft(1.6,7.),h=soft(3.6,30.);gl_FragColor=vec4(sqrt((g*g+h*h)*.5),1.);')
+  /** From the drawn scene to the finished picture on the screen, or in `to`. */
+  function finish(to: T.WebGLRenderTarget | null) {
+    renderer.setRenderTarget(copy)
+    renderer.render(shrink, camera)
+    renderer.setRenderTarget(glow)
+    renderer.render(halo, camera)
+    renderer.setRenderTarget(to)
+    renderer.render(quad, camera)
+  }
+  // Graphics drivers of phones have surprises. Once, behind the loading screen, a white card goes through the whole chain;
+  // if it comes out dark, the edges are no longer smoothed, and if that does not help either, the scene is drawn directly.
+  let smooth = 4,
+    chain = true,
+    tried = false
+  function tryOut() {
+    tried = true
+    const card = new T.Mesh(sheet, new T.ShaderMaterial({ depthTest: false, vertexShader, fragmentShader: 'void main(){gl_FragColor=vec4(1.);}' })),
+      probe = new T.WebGLRenderTarget(4, 4, { depthBuffer: false }),
+      pixel = new Uint8Array(4)
+    card.frustumCulled = false
+    const comesOut = (samples: number) => {
+      if (target.samples !== samples) { target.dispose(); target.samples = samples }
+      renderer.setRenderTarget(target)
+      renderer.render(card, camera)
+      u.lens.value.set(camera.near, camera.far, 0, 0)
+      u.grade.value.set(0, 0, 0, 0)
+      finish(probe)
+      renderer.readRenderTargetPixels(probe, 2, 2, 1, 1, pixel)
+      return pixel[1] > 100
+    }
+    smooth = [4, 2, 0].find(comesOut) ?? -1
+    chain = smooth >= 0
+    renderer.setRenderTarget(null)
+    probe.dispose()
+    ;(card.material as T.Material).dispose()
+    resize()
+  }
   const quad = new T.Mesh(
     sheet,
     new T.ShaderMaterial({
@@ -148,7 +185,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     renderer.setSize(Math.round(w * s), Math.round(h * s), false)
     camera.aspect = w / h
     camera.updateProjectionMatrix()
-    const samples = q === 'low' ? 0 : q === 'medium' ? 2 : 4
+    const samples = Math.max(0, Math.min(smooth, q === 'low' ? 0 : q === 'medium' ? 2 : 4))
     if (target.samples !== samples) {
       target.dispose()
       target.samples = samples
@@ -199,6 +236,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
         swap()
       }
       for (const o of hidden) o.visible = false
+      if (!tried) tryOut()
     },
     render(dt) {
       if (lost) return
@@ -221,14 +259,14 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
         }
       }
       renderer.info.reset()
-      const post =
+      const post = chain && (
         stage.quality !== 'low' ||
         fx.aperture ||
         fx.letterbox ||
         fx.fade ||
         fx.flash ||
         fx.radialBlur ||
-        fx.saturation
+        fx.saturation)
       renderer.setRenderTarget(post ? target : null)
       renderer.render(scene, camera)
       if (post) {
@@ -237,12 +275,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
         u.grade.value.set(fx.letterbox, fx.fade, fx.saturation, fx.flash)
         u.blur.value = fx.radialBlur
         u.seed.value = (u.seed.value + 37.7) % 997
-        renderer.setRenderTarget(copy)
-        renderer.render(shrink, camera)
-        renderer.setRenderTarget(glow)
-        renderer.render(halo, camera)
-        renderer.setRenderTarget(null)
-        renderer.render(quad, camera)
+        finish(null)
       }
     },
   }
