@@ -9,11 +9,10 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
   const fx = { focus: 0, aperture: 0, letterbox: 0, fade: 0, radialBlur: 0, saturation: 0, flash: 0 }
-  const target = new T.WebGLRenderTarget(1, 1, {
-    depthTexture: new T.DepthTexture(1, 1),
-    colorSpace: T.SRGBColorSpace,
-    resolveDepthBuffer: false,
-  })
+  const sheetOf = () => new T.WebGLRenderTarget(1, 1, { depthTexture: new T.DepthTexture(1, 1), colorSpace: T.SRGBColorSpace, resolveDepthBuffer: false })
+  const target = sheetOf(),
+    /** Without smooth edges, but its depth can always be read: for films on drivers that cannot copy a smoothed depth. */
+    plain = sheetOf()
   /** The smooth-edged picture keeps its depth apart. Copying both in one go gives a black screen on some Android graphics
    *  drivers, and only the soft background of the films needs the depth at all. */
   function copyDepth() {
@@ -79,14 +78,17 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   // Graphics drivers of phones have surprises. Once, behind the loading screen, a white card goes through the whole chain;
   // if it comes out dark, the edges are no longer smoothed, and if that does not help either, the scene is drawn directly.
   let smooth = 4,
+    depthCopies = true,
     chain = true,
     tried = false
   function tryOut() {
     tried = true
-    const card = new T.Mesh(sheet, new T.ShaderMaterial({ depthTest: false, vertexShader, fragmentShader: 'void main(){gl_FragColor=vec4(1.);}' })),
+    // the card stands at a quarter of the depth
+    const card = new T.Mesh(sheet, new T.ShaderMaterial({ depthFunc: T.AlwaysDepth, vertexShader: vertexShader.replace('0.,1.)', '-.5,1.)'), fragmentShader: 'void main(){gl_FragColor=vec4(1.);}' })),
+      ruler = new T.Mesh(sheet, new T.ShaderMaterial({ uniforms: { depth: u.depth }, depthTest: false, vertexShader, fragmentShader: 'varying vec2 v;uniform sampler2D depth;void main(){gl_FragColor=vec4(texture2D(depth,v).x);}' })),
       probe = new T.WebGLRenderTarget(4, 4, { depthBuffer: false }),
       pixel = new Uint8Array(4)
-    card.frustumCulled = false
+    card.frustumCulled = ruler.frustumCulled = false
     const comesOut = (samples: number) => {
       if (target.samples !== samples) { target.dispose(); target.samples = samples }
       renderer.setRenderTarget(target)
@@ -99,9 +101,18 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     }
     smooth = [4, 2, 0].find(comesOut) ?? -1
     chain = smooth >= 0
+    if (smooth > 0) {
+      renderer.setRenderTarget(target)
+      renderer.render(card, camera)
+      copyDepth()
+      renderer.setRenderTarget(probe)
+      renderer.render(ruler, camera)
+      renderer.readRenderTargetPixels(probe, 2, 2, 1, 1, pixel)
+      depthCopies = Math.abs(pixel[1] - 64) < 8
+    }
     renderer.setRenderTarget(null)
     probe.dispose()
-    ;(card.material as T.Material).dispose()
+    for (const m of [card, ruler]) (m.material as T.Material).dispose()
     resize()
   }
   const quad = new T.Mesh(
@@ -191,6 +202,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       target.samples = samples
     }
     target.setSize(canvas.width, canvas.height)
+    if (!depthCopies) plain.setSize(canvas.width, canvas.height)
     copy.setSize(Math.ceil(canvas.width / 4), Math.ceil(canvas.height / 4))
     glow.setSize(Math.ceil(canvas.width / 8), Math.ceil(canvas.height / 8))
     u.pixel.value.set(1 / canvas.width, 1 / canvas.height)
@@ -267,10 +279,13 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
         fx.flash ||
         fx.radialBlur ||
         fx.saturation)
-      renderer.setRenderTarget(post ? target : null)
+      const page = fx.aperture && target.samples && !depthCopies ? plain : target
+      renderer.setRenderTarget(post ? page : null)
       renderer.render(scene, camera)
       if (post) {
-        if (fx.aperture) copyDepth()
+        if (fx.aperture && page === target) copyDepth()
+        u.frame.value = page.texture
+        u.depth.value = page.depthTexture
         u.lens.value.set(camera.near, camera.far, fx.focus, fx.aperture)
         u.grade.value.set(fx.letterbox, fx.fade, fx.saturation, fx.flash)
         u.blur.value = fx.radialBlur
@@ -286,6 +301,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   })
   canvas.addEventListener('webglcontextrestored', () => {
     target.dispose()
+    plain.dispose()
     copy.dispose()
     glow.dispose()
     resize()
