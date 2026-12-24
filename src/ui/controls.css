@@ -127,6 +127,8 @@
 .ra .touch .jump{--x:1.44em;--y:2.76em}
 .ra .touch .stick{position:absolute;inset-inline-start:.24em;bottom:.24em;width:2.6em;height:2.6em;opacity:.92}
 .touch .stick:before{content:'';position:absolute;inset:-.5em;border-radius:50%}
+/* the charge box stays clear of the jump button */
+.ra .match:has(.touch) .side:not(.cpu) .charge{top:calc(100% + 14vh)}
 .duo{position:absolute;inset:0;pointer-events:none}
 .duo .touch{--u:clamp(25px,min(13vh,6.3vw),84px)}
 .duo .touch:first-child{right:51%}
