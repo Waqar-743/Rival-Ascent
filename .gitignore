@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.shots/
+.backup/
+# old notes and models, not needed to build or play
+BRIEF.md
+dev/
+reference/
+source-models/
+tools/audio/raw/
+*.log
+.DS_Store
+Thumbs.db
+.env*
