@@ -1,0 +1,136 @@
+<p align="center">
+  <img src="docs/logo.svg" width="420" alt="Rival Ascent logo">
+</p>
+
+<h1 align="center">Rival Ascent 3D</h1>
+
+<p align="center">
+  A fast 3D arena fighting game for Android and the browser.<br>
+  Nine fighters, nine arenas, cinematic specials. Small to download and playable without internet.
+</p>
+
+<p align="center">
+  <a href="https://github.com/Waqar-743/Rival-Ascent/releases/latest"><img src="https://img.shields.io/github/v/release/Waqar-743/Rival-Ascent?label=download&color=d64229" alt="Newest release"></a>
+  <a href="https://github.com/Waqar-743/Rival-Ascent/actions/workflows/check.yml"><img src="https://github.com/Waqar-743/Rival-Ascent/actions/workflows/check.yml/badge.svg" alt="Build status"></a>
+  <img src="https://img.shields.io/badge/Android-8.0%2B-3ddc84" alt="Android 8.0 or newer">
+</p>
+
+![Kite against Rime on a phone](docs/phone.jpg)
+
+## Play
+
+Get the files from the [newest release](https://github.com/Waqar-743/Rival-Ascent/releases/latest).
+
+| Device | File | How |
+| --- | --- | --- |
+| Android 8 or newer | `Rival-Ascent.apk` | Open it on the phone and allow the installation |
+| Computer | `Rival-Ascent-3D.html` | Double-click it. It opens in the browser and works offline |
+
+## Features
+
+- 9 fighters, each with their own fighting style and special move
+- 9 arenas built on real panorama photographs and scanned ground
+- Ladder, single fight, two players and training
+- Slow-motion specials with a full 360° camera, and replays
+- Touch, keyboard, mouse and gamepad. Two players can share one phone, tablet or computer
+- Picture quality adjusts itself to the phone or computer
+
+![Nova using Thunder Cyclone](docs/special.jpg)
+
+![All nine fighters and all nine arenas](docs/arenas.jpg)
+
+## Fighters
+
+| Fighter | Style | Special |
+| --- | --- | --- |
+| Ember | Boxing | Inferno Fist |
+| Tide | Freestyle | Tidal Phantom |
+| Nova | Taekwondo | Thunder Cyclone |
+| Basalt | Wrestling | Earthbreaker |
+| Kite | Kung fu | Wind Mirage |
+| Rime | Savate | Ice Lance |
+| Brass | Sumo | Bell Return |
+| Pollen | Capoeira | Late Bloom |
+| Dusk | Silat | Moon Snare |
+
+## Controls
+
+On a phone you get a stick and seven round buttons. In two-player mode each player has one half of the screen.
+On a computer the same buttons are on the screen for the mouse, and these keys work:
+
+| Action | Arrows layout | WASD layout | Gamepad |
+| --- | --- | --- | --- |
+| Move | Arrow keys | WASD | Left stick |
+| Punch | S | J | X |
+| Kick (hold to charge, release in the green) | D | K | A |
+| Low attack | A | L | Y |
+| Special, at full energy | E | U | LB |
+| Guard | Space | Space | RB |
+| Jump | Q | I | LT |
+| Sprint, or tap to dodge | Shift or W | Shift | RT, dodge B |
+| Pause | Esc | Esc | Start |
+
+## Development
+
+You need Node.js 22 or newer.
+
+```sh
+npm install
+npm run dev      # http://localhost:4400
+npm test         # fight rules and input
+npm run build    # website in dist/, plus one offline HTML file in the folder above
+```
+
+### Android app
+
+[android/](android) is a small app around the web game. All files are inside it, and it has no internet permission.
+Building it needs Java 17 or newer and the Android SDK:
+
+```sh
+npm run build
+cd android
+./gradlew assembleRelease     # app/build/outputs/apk/release
+```
+
+`bash colab/android.sh` does everything on Google Colab or any Linux computer, the SDK included.
+
+The app is signed with a test key unless `android/keystore.properties` names your own. Git ignores that file.
+
+```
+storeFile=/path/to/your-key.jks
+storePassword=...
+keyAlias=...
+```
+
+### Tests
+
+| Command | What it checks |
+| --- | --- |
+| `npm test` | Fight rules, balance and input |
+| `node tools/qa/controls.mjs <url>/#test <folder>` | Mouse, keyboard and touch controls in a real browser |
+| `node tools/qa/full.mjs <folder>` | Every fighter in every arena, in the offline file |
+| `node tools/qa/android.mjs <folder>` | The debug app on a connected phone or emulator |
+
+### Google Colab
+
+[colab/](colab/README.md) has a notebook that tests, builds and plays the game with one click. It can also make all the
+models and arenas again from the raw sources.
+
+### Folders
+
+| Folder | Content |
+| --- | --- |
+| `src/sim` | Fight rules, computer rivals and input |
+| `src/render`, `src/arena`, `src/fighters` | Picture, arenas and fighters |
+| `src/cine` | Camera, special effects and replays |
+| `src/audio`, `src/ui` | Sound, menus and on-screen buttons |
+| `android` | Android app |
+| `colab` | Scripts that make the models and arenas |
+| `tools` | Build and test scripts |
+
+## Credits
+
+Built with [three.js](https://threejs.org). The fighters, portraits, crowd and set pieces began as AI-made pictures. The arenas use
+photographs and scans from [Poly Haven](https://polyhaven.com) and terrain from the Copernicus programme. Voices and sound recordings are listed in
+[src/audio/CREDITS.md](src/audio/CREDITS.md). Other notes: [arenas](src/arena/CREDITS.md),
+[fighters](src/fighters/CREDITS.md), [camera and effects](src/cine/CREDITS.md), [interface](src/ui/CREDITS.md).
