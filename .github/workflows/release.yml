@@ -9,7 +9,7 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { ref: downloads }
       - run: gh release create "$GITHUB_REF_NAME" *.apk *.html --repo "$GITHUB_REPOSITORY" --title "Rival Ascent ${GITHUB_REF_NAME#v}" --notes-file notes.md
         env:
