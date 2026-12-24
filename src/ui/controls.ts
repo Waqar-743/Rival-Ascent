@@ -82,11 +82,12 @@ function createPanel(el: HTMLElement, host: UIHost, touch: boolean, side: Side) 
   const entries = nodes.map((node) => {
     const action = node.dataset.action as Action | undefined, code = node.dataset.code,
       dir = Number(node.dataset.dir), stick = node.classList.contains('stick')
-    let id = -1, cx = 0, cy = 0, r = 0, latch = false, lit = false
+    let id = -1, cx = 0, cy = 0, r = 0, latch = false, lit = false, tx = 0, ty = 0
     function move(e: PointerEvent) {
       if (e.pointerId !== id || !stick) return
       const dx = e.clientX - cx, dy = cy - e.clientY, k = Math.max(r * 0.78, Math.hypot(dx, dy))
-      vector(dx / k, dy / k)
+      tx = dx / k; ty = dy / k
+      if (visible) vector(tx, ty)
     }
     function release(cancel = false, time?: number) {
       if (id < 0) return
@@ -113,6 +114,9 @@ function createPanel(el: HTMLElement, host: UIHost, touch: boolean, side: Side) 
     node.onpointercancel = node.onlostpointercapture = (e) => { if (e.pointerId === id) release(true) }
     return {
       release,
+      /** Between rounds a thumb may stay on the stick: it rests now and walks on when the fight does. */
+      rest() { if (stick && touch && id >= 0) vector(0, 0); else release(true) },
+      wake() { if (stick && id >= 0) vector(tx, ty) },
       paint(a: number, b: number) {
         if (stick) return
         const down = action ? id >= 0 || !!(code && (input.held?.(code) || (code === 'ShiftLeft' && input.held?.('ShiftRight')))) : dir === 0 ? b > 0.2 : dir === 1 ? a < -0.2 : dir === 2 ? b < -0.2 : a > 0.2
@@ -124,14 +128,22 @@ function createPanel(el: HTMLElement, host: UIHost, touch: boolean, side: Side) 
     for (const entry of entries) entry.release(true)
     stopMoving()
   }
+  function rest() {
+    for (const entry of entries) entry.rest()
+    if (!touch) stopMoving()
+  }
   window.addEventListener('blur', reset, options)
   document.addEventListener('visibilitychange', () => { if (document.hidden) reset() }, options)
   return {
     dispose() { controller.abort(); reset() },
     update(m: MatchState, c: MatchConfig) {
       const show = (touch || (settings.onScreen !== false && c.mode !== 'versus')) && m.phase === 'fight' && (input.uses?.(side) ?? input.device) !== 'gamepad'
-      if (round !== m.round) { reset(); round = m.round }
-      if (visible !== show) { visible = show; el.hidden = !show; if (!show) reset() }
+      if (round !== m.round) { rest(); round = m.round }
+      if (visible !== show) {
+        visible = show; el.hidden = !show
+        if (show) for (const entry of entries) entry.wake()
+        else rest()
+      }
       if (!visible) return
       let a = x, b = y
       if (!a && !b && !touch && input.held) {
