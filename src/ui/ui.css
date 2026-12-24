@@ -226,9 +226,10 @@
   background: var(--ink);
   color: white;
 }
-.ra button:is(:focus, :hover),
+/* the round game buttons keep their own colours: a phone leaves :hover on after a tap */
+.ra button:where(:not(.act)):is(:focus, :hover),
 .ra .title button,
-.ra button:active {
+.ra button:where(:not(.act)):active {
   outline: none;
   background: var(--lime);
   color: var(--ink);
