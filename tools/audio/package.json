@@ -1,0 +1,9 @@
+{
+  "name": "audio",
+  "version": "1.0.0",
+  "scripts": {
+    "build": "node recordings.mjs && node fx.mjs && node beds.mjs && node music.mjs && node check.mjs",
+    "check": "node check.mjs"
+  },
+  "private": true
+}

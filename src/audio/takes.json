@@ -1,0 +1,102 @@
+{
+  "dusk": [["kite0","kite1_1"],["kite2_1","kite1"],["kite3_1","kite2"],["kite0_1","kite3"]],
+  "pollen": [["nova0","nova1"],["nova2","nova0_1"],["nova3","nova1_1"],["nova0_1","nova0"]],
+  "brass": [["basalt0_1","basalt1"],["basalt0","basalt2_1"],["basalt1_1","basalt3"],["basalt3_1","basalt2"]],
+  "rime": [["nova0_1","nova3"],["nova1_1","nova2"],["nova1","nova0"],["nova3","nova0_1"]],
+  "ember": [
+    [
+      "ember0",
+      "ember0_1",
+      "ember0_2"
+    ],
+    [
+      "ember1",
+      "ember1_1",
+      "ember1_2"
+    ],
+    [
+      "ember2",
+      "ember2_1"
+    ],
+    [
+      "ember3",
+      "ember3_1"
+    ]
+  ],
+  "tide": [
+    [
+      "tide0",
+      "tide0_1",
+      "tide0_2"
+    ],
+    [
+      "tide1",
+      "tide1_1",
+      "tide1_2"
+    ],
+    [
+      "tide2",
+      "tide2_1",
+      "tide2_2"
+    ],
+    [
+      "tide3",
+      "tide3_1"
+    ]
+  ],
+  "basalt": [
+    [
+      "basalt0",
+      "basalt0_1"
+    ],
+    [
+      "basalt1",
+      "basalt1_1"
+    ],
+    [
+      "basalt2",
+      "basalt2_1"
+    ],
+    [
+      "basalt3",
+      "basalt3_1"
+    ]
+  ],
+  "kite": [
+    [
+      "kite0",
+      "kite0_1"
+    ],
+    [
+      "kite1",
+      "kite1_1",
+      "kite1_2"
+    ],
+    [
+      "kite2",
+      "kite2_1"
+    ],
+    [
+      "kite3",
+      "kite3_1"
+    ]
+  ],
+  "nova": [
+    [
+      "nova0",
+      "nova0_1"
+    ],
+    [
+      "nova1",
+      "nova1_1"
+    ],
+    [
+      "nova2",
+      "nova1_1"
+    ],
+    [
+      "nova3",
+      "nova0"
+    ]
+  ]
+}
