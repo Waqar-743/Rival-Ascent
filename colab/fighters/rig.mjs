@@ -218,7 +218,7 @@ export async function write(id, mesh, r, clips, art, path) {
   for (let i = 0; i < W8.length; i += 4) { let s = 0; for (let k = 1; k < 4; k++) s += W8[i + k] = Math.round(r.WE[i + k] * 255); W8[i] = 255 - s }
   const uv = Float32Array.from(mesh.uv)
   const prim = doc.createPrimitive().setIndices(acc('SCALAR', Uint32Array.from(mesh.f))).setAttribute('POSITION', acc('VEC3', r.P)).setAttribute('NORMAL', acc('VEC3', Float32Array.from(mesh.n))).setAttribute('TEXCOORD_0', acc('VEC2', uv)).setAttribute('JOINTS_0', acc('VEC4', Uint8Array.from(r.JO))).setAttribute('WEIGHTS_0', acc('VEC4', W8, true))
-  const mat = doc.createMaterial(id).setRoughnessFactor(1).setMetallicFactor(1)
+  const mat = doc.createMaterial(id).setRoughnessFactor(1).setMetallicFactor(fits[id].metal ?? 1)
   if (art) { doc.createExtension(EXTTextureAVIF).setRequired(true); const tex = (n) => doc.createTexture(n).setImage(art[n]).setMimeType('image/avif'); const orm = tex('orm'); if (art.glow) mat.setEmissiveTexture(tex('glow')).setEmissiveFactor([1, 1, 1]); mat.setBaseColorTexture(tex('albedo')).setNormalTexture(tex('normal')).setMetallicRoughnessTexture(orm).setOcclusionTexture(orm) }
   prim.setMaterial(mat)
   scene.addChild(doc.createNode('body').setMesh(doc.createMesh('body').addPrimitive(prim)).setSkin(skin)); scene.setExtras(r.extras)
