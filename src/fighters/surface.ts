@@ -63,7 +63,7 @@ float edge=1.-abs(dot(normal,normalize(vViewPosition)));
 #ifdef USE_ENVMAP
 outgoingLight+=getIBLIrradiance(normal)*(.05+.1*diffuseColor.rgb)*edge*edge*edge;
 #endif
-outgoingLight=mix(outgoingLight,1.6*tint,flash*.6)+smoothstep(.45,.95,edge)*tint*flash;
+outgoingLight=outgoingLight*(1.+flash)+smoothstep(.4,1.,edge)*tint*flash*.55;
 #include <opaque_fragment>`,
         )
         .replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb=film(gl_FragColor.rgb);')

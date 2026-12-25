@@ -91,6 +91,7 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
     axis = 0,
     span = 0,
     trauma = 0,
+    punch = 0,
     stop = 0,
     slow = 0,
     cut = 0,
@@ -121,7 +122,7 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
       v.setVeil(0)
     }
     mode = next
-    t = prev = dt = axis = yaw = span = trauma = stop = slow = cut = ko = flash = hero = gloom = 0
+    t = prev = dt = axis = yaw = span = trauma = punch = stop = slow = cut = ko = flash = hero = gloom = 0
     sign = 1
     hitSide = -1
     views[0] = a
@@ -411,11 +412,16 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
     shot(point, 2.05, angle, height, 6.9, 54, 0, 0)
     vfx.begin(t, quiet)
   }
+  const shown: MoveKey[] = ['star', 'heavy', 'kick', 'special', 'dash']
   function solo(v: FighterView) {
     const win = mode === 'victory'
     place(v, 0, 0, -0.18)
-    const cycle = t % 7.5,
-      slot = !win && !quiet && cycle > 5 && cycle < 6.6 ? 'special' : null
+    // On the choice page they show what they can do, one technique after the other.
+    const cycle = t % 3.4,
+      key = shown[Math.floor(t / 3.4) % shown.length],
+      length = FIGHTERS[v.id].moves[key].duration * (key === 'special' ? 1.3 : 1.12),
+      part = (cycle - 1.5) / length,
+      slot = !win && !quiet && part > 0 && part < 1 ? key : null
     if (win) {
       const l = views[1]
       place(l, -1.84, -2.45, 0.67)
@@ -427,9 +433,9 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
       cue(1.14, 'bass')
       cue(2.76, 'breath')
       fx.letterbox = 0.6 * (1 - ease((t - 4.6) / 0.8))
-    } else act(v, slot, (cycle - 5) / 1.6, dt)
+    } else act(v, slot, part, dt)
     const u = win ? ease(t / 5.4) : 1
-    const widen = win || quiet ? 0 : ease((cycle - 4.55) / 0.52) * ease((7.05 - cycle) / 0.52)
+    const widen = win || quiet ? 0 : ease((t - 1.2) / 0.52)
     shot(
       v.root.position,
       win ? 1.2 - 0.19 * ease((t - 4.65) / 0.75) : 1.01,
@@ -441,7 +447,7 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
       0.36,
     )
     vfx.begin(t, quiet)
-    vfx.limb(v, 0, slot, (cycle - 5) / 1.6, -1, false, dt)
+    vfx.limb(v, 0, slot, part, -1, slot === 'star', dt)
   }
   function impact(e: GameEvent) {
     vfx.event(e, 'side' in e ? views[e.side] : undefined)
@@ -451,12 +457,15 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
       if (e.target === focusSide) hero = 0
       sign = Math.sign(e.dir.x * cos(yaw) - e.dir.z * sin(yaw)) || 1
       trauma = min(1, 0.32 + e.damage * 0.021)
-      stop = e.final ? 0.15 : heavy ? 0.106 : min(0.085, 0.022 + e.damage * 0.0025)
+      // Both bodies hold still at contact, longer for harder blows.
+      stop = e.final ? 0.2 : heavy ? 0.16 : e.slot === 'heavy' ? 0.125 : min(0.105, 0.038 + e.damage * 0.0036)
+      if (heavy || e.slot === 'heavy' || e.final) punch = 1
+      else punch = max(punch, e.slot === 'punch' ? 0.18 : 0.45)
       slow = e.final ? 1.64 : heavy ? 0.46 : e.counter ? 0.26 : 0
       flash = e.slot === 'special' ? 0.1 : heavy || e.final ? 0.19 : 0.046
       if (hitSide >= 0) views[hitSide].setFlash(0)
       hitSide = e.target
-      views[e.target]?.setFlash(0.72)
+      views[e.target]?.setFlash(heavy ? 0.42 : 0.24)
     } else if (e.type === 'parry') {
       stop = 0.081
       slow = 0.32
@@ -496,17 +505,17 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
     point.y = 1.12 + jump * 0.48
     mid.lerp(point, k)
     const swing = quiet ? 0 : 0.48 * sin((PI * ko) / 1.84) * sign
-    const punch = quiet ? 0 : sin((PI * cut) / 0.62)
-    const angle = axis + swing + orbit * punch * (focusSide ? 1 : -1)
+    const push = quiet ? 0 : sin((PI * cut) / 0.62)
+    const angle = axis + swing + orbit * push * (focusSide ? 1 : -1)
     const dist = hypot(dx, dz),
       depth = abs(dx * sin(angle) + dz * cos(angle)) * 0.5
     const tight = min(a.hp, b.hp) < 22 || max(a.combo, b.combo) > 1
     const fov = 39 + min(8, max(0, dist - 4) * 1.35)
     const target =
-      max(3.55 + jump * 1.32 - (tight ? 0.19 : 0) - 0.34 * punch, (dist + 1.76) / cam.aspect) + depth * 0.82
+      max(2.92 + jump * 1.32 - (tight ? 0.14 : 0) - 0.34 * push, (dist + 1.62) / cam.aspect) + depth * 0.82
     span = max(target * 0.96, span + (target - span) * (target > span ? 0.62 : k * 0.58))
     if (k === 1) span = target
-    const height = 1.92 + max(0, span - 3.55) * 0.26 - pitch * punch - 0.48 * abs(swing)
+    const height = 1.62 + max(0, span - 2.92) * 0.34 - pitch * push - 0.4 * abs(swing)
     const gather = hero > 0 ? 1 - hero / HERO : 1
     const near = ease(gather / 0.2) * (1 - ease((gather - 0.78) / 0.22))
     if (near > 0) {
@@ -535,24 +544,28 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
       const front = (sin(turn) * rx + cos(turn) * rz) / (hypot(rx, rz) || 1)
       rival.setVeil(near * 0.92 * ease((front - 0.15) / 0.45))
     } else {
-      shot(mid, mid.y, angle, height, span, fov, 0, 0.22 * punch, depth + 1.55)
+      const zoom = quiet ? 0 : 0.075 * punch * punch
+      shot(mid, mid.y, angle, height, span * (1 - zoom), fov, 0, 0.22 * push, depth + 1.55)
       if (views[1 - focusSide].root) views[1 - focusSide].setVeil(0)
     }
     tape.record(m, views)
     vfx.begin(t, quiet)
+    const flow =
+      hero > 0 && !quiet
+        ? stop > 0 ? 0 : 0.17 + 0.5 * ease((gather - 0.8) / 0.2)
+        : quiet ? 1 : stop > 0 ? 0 : slow > 0 ? 0.21 + 0.79 * (1 - ease(slow / 0.34)) : 1
     for (let i = 0; i < 2; i++) {
       const s = m.fighters[i],
         a = s.attack
       if (s.bloom) vfx.flower(s.bloom)
-      vfx.limb(views[i], i, a?.move ?? null, a?.u ?? 0, s.charge, !!a?.star, dt, a?.connected, views[1-i])
+      vfx.limb(views[i], i, a?.move ?? null, a?.u ?? 0, s.charge, !!a?.star, dt * flow, a?.connected, views[1 - i])
       if (s.grounded && hypot(s.vel.x, s.vel.z) > 3 && Math.random() < dt * 31) vfx.dust(s.pos, 2)
     }
     const cast = m.fighters[focusSide].attack
     const lit = cast?.slot === 'special' && !quiet ? 1 - ease((cast.u - cast.hit) / 0.16) : 0
     gloom += (lit - gloom) * (1 - exp(-dt * (lit > gloom ? 9 : 6)))
     vfx.hush(views[focusSide].root.position, gloom, views[focusSide].id)
-    if (hero > 0 && !quiet) return stop > 0 ? 0 : 0.17 + 0.5 * ease((gather - 0.8) / 0.2)
-    return quiet ? 1 : stop > 0 ? 0 : slow > 0 ? 0.21 + 0.79 * (1 - ease(slow / 0.34)) : 1
+    return flow
   }
   function replayEvent(e: GameEvent) {
     vfx.event(e, 'side' in e ? views[e.side] : undefined)
@@ -601,13 +614,14 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
     )
     fx.letterbox = 0.65
     done = t >= 5.65
+    const flow = quiet ? 0.4 : t < 1.45 ? (1.23 - 0.86 * approach) / 1.45 : t < 2.4 ? 0 : 0.34
     vfx.begin(t, quiet)
     for (let i = 0; i < 2; i++) {
       const r = actors[i]
       if (r.bloom.age >= 0) vfx.flower(r.bloom)
-      vfx.limb(views[i], i, r.move, r.u, r.charge, r.star, dt * 0.4, r.connected, views[1-i])
+      vfx.limb(views[i], i, r.move, r.u, r.charge, r.star, dt * flow, r.connected, views[1 - i])
     }
-    return quiet ? 0.4 : t < 1.45 ? (1.23 - 0.86 * approach) / 1.45 : t < 2.4 ? 0 : 0.34
+    return flow
   }
   const api: Director & { dispose(): void } = {
     inset,
@@ -638,7 +652,7 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
     event(e) {
       if (mode !== 'match' || disposed) return
       if (e.type === 'roundIntro') {
-        span = axis = ko = slow = stop = cut = trauma = flash = hero = 0
+        span = axis = ko = slow = stop = cut = punch = trauma = flash = hero = 0
         for (const v of views) v.setVeil(0)
         vfx.clear()
       }
@@ -709,10 +723,11 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
         cam.position.z -= strength * 0.093 * sin(yaw) * sign * sin(t * 91)
         cam.position.y += strength * 0.054 * sin(t * 131)
         fx.flash = quiet ? 0 : flash
-        fx.radialBlur = quiet ? 0 : trauma * trauma * 0.24
+        fx.radialBlur = quiet ? 0 : trauma * trauma * (0.02 + 0.13 * punch)
         fx.saturation = quiet ? 0 : -0.28 * trauma
         flash = max(0, flash - dt * 1.85)
         trauma = max(0, trauma - dt * 3.44)
+        if (!stop) punch = max(0, punch - dt * 3.6)
         stop = max(0, stop - dt)
         slow = max(0, slow - dt)
         ko = max(0, ko - dt)
