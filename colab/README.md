@@ -31,6 +31,7 @@ a few minutes with one (**Runtime → Change runtime type → T4**).
 | People and set pieces | `py/crowd.py`, `py/props3.py` | Puts pictures of people, trees, tents and other things into the light of each arena |
 | Packing | `py/pack3.py` | Makes the small files the game loads |
 | Bodies | `py/cpu3d.py` | Turns the TRELLIS.2 data in `data/latents` into light models with baked detail |
+| Dusk's head | `py/graft.py` | Sets a man's head on the body that was first modelled with a jackal's head |
 | Skin and clothes | `py/photo.py`, `fighters/glow.mjs` | Puts the photographs on the models, and glowing cracks on Basalt |
 | Skeleton | `fighters/rig.mjs` | Adds the skeleton and the fight moves |
 | Techniques | `motion/bake.mjs` | Cuts punches and kicks out of motion recordings, once for all bodies. Needs only Node: `node colab/motion/bake.mjs` |

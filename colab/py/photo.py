@@ -133,14 +133,19 @@ def evenly(p, n, L, sigma, keep, calm):
     for q in range(0, len(p), 100000):
         d, j = t.query(p[q:q + 100000], k=10, workers=2); w = np.maximum((n[a][j] * n[q:q + 100000][:, None]).sum(-1), .02) / (d + .001) ** 2; l = (low[j] * w[..., None]).sum(1) / w.sum(1)[:, None]; out[q:q + 100000] = aim + (l - aim) * keep + (L[q:q + 100000] - l) * calm
     return rgb(out)
-def match(m, photo, x0, y0, k, blur, dbg=None, it=2, face=None):
+def match(m, photo, x0, y0, k, blur, dbg=None, it=2, face=None, across=None):
     """Photograph seen from the model's front view, plus how far to trust it."""
     H, W = photo.shape[:2]; F = Front(m, x0, y0, k, W, H); pm = subject(photo); sh = .80 + .16 * F.N[:, 1] + .14 * np.maximum(F.N[:, 2], 0) - .06 * np.abs(F.N[:, 0]); A = gam(lin(F.paint(m['albedo'])) ); A[F.rc] = gam(lin(A[F.rc]) * sh[:, None]); f = np.zeros((H, W, 2), np.float32)
-    P = np.where(pm[..., None], photo, 1.); f = flow(A, P, F.mask, pm); g = smooth(f, F.mask, blur); Q = warp(P, g); r = Q - A
+    P = np.where(pm[..., None], photo, 1.)
+    if across: # the head was built after this portrait: heights agree already, the places across are given
+        gy, gx = np.mgrid[0:H, 0:W].astype(np.float32); X = (gx + .5 - W / 2) / k + x0 - across['x']; a, b = np.float32(across['at']).T; g = np.stack([np.sign(X) * np.interp(np.abs(X), a, b) - X * k, np.zeros((H, W), np.float32)], -1).astype(np.float32); it = 1
+    else: f = flow(A, P, F.mask, pm); g = smooth(f, F.mask, blur)
+    Q = warp(P, g); r = Q - A
     if it > 1: # grade the model view first, match again: colours now agree
         w = F.mask & warp(pm.astype(np.float32), g).astype(bool); G = grade(A[w], Q[w], np.ones(w.sum())); A2 = np.where(F.mask[..., None], G(A), 1.).astype(np.float32); f = flow(A2, P, F.mask, pm); g = smooth(f, F.mask, blur * .7); Q = warp(P, g); r = Q - A2; A = A2
     fit = np.exp(-(cv2.GaussianBlur(np.abs(r).mean(2), (0, 0), 4) / .17) ** 2)
     ok = fit * ndimage.binary_erosion(warp(pm.astype(np.float32), g) > .98, iterations=3); bend = np.linalg.norm(np.stack(np.gradient(g, axis=(0, 1)), -1).reshape(H, W, -1), axis=-1); ok = ok * np.exp(-(bend / .55) ** 2)
+    if across: ok = ok * step(face[1] - face[3] * .4, face[1], y0 - (np.mgrid[0:H, 0:W][0] + .5 - H / 2) / k) # below the eyes only the oval counts, not the scarf
     if face: gy, gx = np.mgrid[0:H, 0:W].astype(np.float32); X = (gx + .5 - W / 2) / k + x0; Y = y0 - (gy + .5 - H / 2) / k; ok = np.maximum(ok, step(1.08, .86, np.hypot((X - face[0]) / face[2], (Y - face[1]) / face[3])) * ndimage.binary_erosion(warp(pm.astype(np.float32), g) > .98, iterations=3))
     if dbg: png(np.concatenate([A, P, np.where(F.mask[..., None], Q, 1.), np.repeat((ok * F.mask)[..., None], 3, 2), np.repeat(np.clip(np.linalg.norm(g, axis=-1, keepdims=True) / 40, 0, 1), 3, 2)], 1)).resize((W * 5 * 2 // 3, H * 2 // 3)).save(dbg, quality=88)
     return F, P, g, ok.astype(np.float32)
@@ -177,10 +182,10 @@ def dress(i, src, photos, fit=None):
         q = sum(cv2.matchTemplate(im[..., j].astype(np.float32), a[..., j].astype(np.float32), cv2.TM_CCOEFF_NORMED) for j in range(3)) / 3; _, sc, _, (X0, Y0) = cv2.minMaxLoc(q)
         if sc > best[0]: best = (sc, kk, (X0 + W / 2) / S, (Y0 + h / 2) / S, f2.x0)
     sc, kk, ux, uy, fx0 = best; say('  portrait scale', f'{kk:.0f} px, match {sc:.2f}'); m2 = {**m, 'albedo': G(m['albedo']).astype(np.float32)}
-    hx, hy = fx0 - (ux - head.shape[1] / 2) / kk, (Y + neck) / 2 + (uy - head.shape[0] / 2) / kk; tie = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'faces.json'))).get(name); face = None; soft = 11
-    if isinstance(tie, dict): d = tie['tie'][0][1] - tie['tie'][1][1]; face = (tie['tie'][0][0], tie['tie'][0][1] - .28 * d, tie.get('wide', .62) * d, tie.get('tall', .98) * d); soft = tie.get('blur', 40); tie = tie['tie']
+    hx, hy = fx0 - (ux - head.shape[1] / 2) / kk, (Y + neck) / 2 + (uy - head.shape[0] / 2) / kk; tie = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'faces.json'))).get(name); face = across = None; soft = 11
+    if isinstance(tie, dict): d = tie['tie'][0][1] - tie['tie'][1][1]; face = (tie['tie'][0][0], tie['tie'][0][1] - .28 * d, tie.get('wide', .62) * d, tie.get('tall', .98) * d); soft = tie.get('blur', 40); across = tie.get('across') and {'x': tie['tie'][0][0], 'at': tie['across']}; tie = tie['tie']
     if tie: (mx, ma), (_, mb), (qx, qa), (_, qb) = tie; kk = (qb - qa) / (ma - mb); hx, hy = mx - (qx - head.shape[1] / 2) / kk, ma + (qa - head.shape[0] / 2) / kk; say('  portrait tied at two points,', f'{kk:.0f} px')
-    F2, P2, g2, ok2 = match(m2, head, hx, hy, kk, soft, f'{src}/{i}_head.jpg', face=face); C2, w2 = lay(m2, F2, P2, g2, ok2, None, (p, n, None), None); w2 = w2 * step(neck - .01, neck + .03, p[:, 1])
+    F2, P2, g2, ok2 = match(m2, head, hx, hy, kk, soft, f'{src}/{i}_head.jpg', face=face, across=across); C2, w2 = lay(m2, F2, P2, g2, ok2, None, (p, n, None), None); w2 = w2 * step(neck - .01, neck + .03, p[:, 1])
     if w2.sum() > 100: D = grade(C2[w2 > .5], np.where((w > .3)[:, None], C, graded)[w2 > .5], np.ones((w2 > .5).sum())); C2 = .5 * C2 + .5 * D(C2)
     # large soft shading of the studio lamps goes, folds and fine detail stay
     even = lambda F, P, g, C, sig: evened(m2, F, P, g, C, p, sig)

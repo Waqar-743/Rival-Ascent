@@ -586,10 +586,6 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
       -0.36 * back,
       0.05 * back,
     )
-    if (dusk) {
-      byName['Sash1'].rotation.set(-1.84*back, 0, 1.42*back)
-      byName['Sash-1'].rotation.set(-1.84*back, 0, -1.42*back)
-    }
     if (wave) byName.Knot.rotation.set(1.38 * back, 0.4 * back, 0)
     if (nova) {
       byName.Tie.rotation.set(0, 2.24 * back, 0)
