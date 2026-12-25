@@ -16,6 +16,9 @@ const m = new T.Matrix4(),
   step = new T.Quaternion(),
   base = new T.Quaternion()
 
+/** how far the upper arm rises above the shoulder before the forearm takes over, rad */
+const HIGH = 0.66
+
 /** Orientation whose first axis is a and whose second lies towards b. */
 function facing(a: T.Vector3, b: T.Vector3, out: T.Quaternion) {
   z.crossVectors(a, b).normalize()
@@ -38,6 +41,7 @@ export class Limb extends Chain {
   private highRest = new T.Quaternion()
   private lowRest = new T.Quaternion()
   private thumb = new T.Vector3()
+  private socket: T.Vector3
   /** wanted palm turn (0 = thumb up, 1 = palm down) and wrist bend (positive = hand back, palm first) for this frame */
   private palm = { turn: 0, bend: 0, k: 0 }
   constructor(
@@ -55,6 +59,7 @@ export class Limb extends Chain {
   ) {
     super(upper, lower, tip)
     this.along = lower.position.clone().normalize()
+    this.socket = upper.position.clone()
     this.below = tip.position.clone().normalize()
     this.b += grip
     facing(this.along, hinge, this.highRest).invert()
@@ -71,6 +76,17 @@ export class Limb extends Chain {
     p.bend += (bend - p.bend) * k
     p.k = Math.max(p.k, k)
   }
+  /** Nobody lifts the upper arm straight up beside the ear: above HIGH the elbow goes out to the side and the forearm does the rest. */
+  private ease(e: T.Vector3) {
+    S.copy(e).applyQuaternion(step.copy(root).invert())
+    const up = Math.asin(clamp(S.y, -1, 1))
+    if (up <= HIGH) return
+    const flat = HIGH + 0.32 * Math.tanh((up - HIGH) / 0.45)
+    S.x += this.side * 0.5 * (up - flat)
+    S.y = 0
+    S.normalize().multiplyScalar(Math.cos(flat)).setY(Math.sin(flat))
+    e.copy(S).applyQuaternion(root)
+  }
   /** Call once per frame when every joint is where it should be. */
   settle(turn = 0.35) {
     const { upper, lower, tip, along, below, hinge, side } = this
@@ -81,6 +97,7 @@ export class Limb extends Chain {
     W.sub(E).normalize()
     E.sub(S).normalize()
     root.setFromRotationMatrix(this.trunk.matrixWorld)
+    if (this.arm) this.ease(E)
     // hinge: where the pose bends if it bends, otherwise where it already points
     n.copy(hinge).applyQuaternion(high.setFromRotationMatrix(upper.matrixWorld))
     n.addScaledVector(E, -n.dot(E)).normalize()
@@ -95,6 +112,11 @@ export class Limb extends Chain {
     facing(W, n, low).multiply(this.lowRest)
     // shoulder or hip end: plain swing out of the body
     S.copy(E).applyQuaternion(step.copy(root).invert())
+    if (this.arm) {
+      // the shoulder blade goes along when an arm is raised above the shoulder
+      const up = this.a * ease(S.y, 0.08, 0.95)
+      upper.position.set(this.socket.x - side * 0.07 * up, this.socket.y + 0.17 * up, this.socket.z)
+    }
     base.setFromUnitVectors(along, S).premultiply(root)
     const turned = twist(rel.copy(base).invert().multiply(high), along)
     base.multiply(step.setFromAxisAngle(along, clamp(turned, -2.6, 2.6) * (this.arm ? 0.3 : 0.55)))
