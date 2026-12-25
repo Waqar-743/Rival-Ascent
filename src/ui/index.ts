@@ -6,16 +6,19 @@ import roster from './roster.webp?url'
 import { face, icon, logo, sprite } from './art'
 import { makeHud } from './match'
 import { makeBench, mirrorLayouts } from './bench'
+import { forget, ranking, scores } from '../record'
 import { inApp, touchScreen } from '../device'
 import './ui.css'
 import places from './places.webp?url'
 import './places.css'
 import './thumbs.css'
+import './board.css'
 
-type Page = Screen | 'settings' | 'controls' | 'moves' | 'pause' | 'layout'
+type Page = Screen | 'settings' | 'controls' | 'moves' | 'pause' | 'board' | 'layout'
 type Choice = Parameters<UIHost['start']>[0]
 const modes = ['ladder', 'single', 'versus', 'training'] as const
-const labels = ['Ladder', 'Single fight', 'Two players', 'Training', 'How to play', 'Settings']
+const labels = ['Ladder', 'Single fight', 'Two players', 'Training', 'Leaderboard', 'How to play', 'Settings']
+const entries = [...modes, 'board', 'controls', 'settings']
 const keys = [
   ['Move', 'Arrows', 'WASD', 'Stick / D-pad', 'Arrows'],
   ['Sprint / dodge', 'Shift / W', 'Shift', 'RT / B', 'R Shift'],
@@ -110,6 +113,7 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
   let pair: [FighterId, FighterId] = [choice.player, choice.rival]
   let hud: ReturnType<typeof makeHud> | undefined
   let bench: ReturnType<typeof makeBench> | undefined
+  let sure = false // the leaderboard asks once before it forgets
   const selected = () => (page === 'rival' ? choice.rival : choice.player)
   const buttons = () => Array.from(main.querySelectorAll<HTMLButtonElement>('button[data-id]'))
   function focus(id: string, still = false) {
@@ -135,12 +139,13 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
   function pick() {
     const id = selected(),
       f = FIGHTERS[id],
-      second = page === 'rival'
+      second = page === 'rival',
+      mine = scores().find((x) => x.id === id)!
     const title = second ? (choice.mode === 'versus' ? 'Player two' : 'Choose rival') : 'Choose fighter'
     return (
       head(title, labels[modes.indexOf(choice.mode)] + ' / 0' + (second ? 2 : 1)) +
       `<div class="faces" style="--cols:${Math.ceil(FIGHTER_ORDER.length / 2)}">${FIGHTER_ORDER.map((x) => button(x, face(x) + `<span>${FIGHTERS[x].name}</span>`, x === id ? 'selected' : '')).join('')}</div>
- <section style="--tone:${f.color}"><h2>${f.name} <em>${f.style}</em></h2>
+ <section style="--tone:${f.color}"><h2>${f.name} <em>${f.style}</em>${mine.won + mine.lost && !second ? `<em class="mine">${mine.won} won, ${mine.lost} lost</em>` : ''}</h2>
  <div class="stats">${Object.entries(f.stats)
    .map(
      ([k, n], i) =>
@@ -154,21 +159,40 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
   function map(ids: FighterId[], n: number) {
     return `<div class="route">${ids.map((x, i) => `<div class="${i < n ? 'done' : i === n ? 'now' : ''}">${face(x)}${i < n ? 'Won' : FIGHTERS[x].name}</div>`).join('')}</div>`
   }
+  const share = (won: number, lost: number) => (won + lost ? Math.round((won * 100) / (won + lost)) : 0)
+  function board() {
+    const list = ranking(),
+      any = list.some((x) => x.won + x.lost)
+    return (
+      head('Leaderboard', 'Your fights against the computer') +
+      `<div class="ranks" role="table" aria-label="Wins and losses"><div class="line top" role="row">${['', '', 'Fighter', 'Won', 'Lost', 'Wins', 'Best row'].map((x) => `<span role="columnheader">${x}</span>`).join('')}</div>${list
+        .map((x, i) => {
+          const f = FIGHTERS[x.id], played = x.won + x.lost, rate = share(x.won, x.lost)
+          return `<div class="line${played ? '' : ' new'}" role="row" style="--tone:${f.color};--rate:${rate}%"><b>${played ? i + 1 : '–'}</b>${face(x.id)}<strong>${f.name}</strong><span class="won" role="cell">${x.won}</span><span class="lost" role="cell">${x.lost}</span><span class="rate" role="cell">${played ? rate + '%' : '–'}</span><span class="best" role="cell">${x.best}</span></div>`
+        })
+        .join('')}</div>` +
+      (any
+        ? '<p>Ladder and single fights count. Most wins come first.</p>' + button('forget', sure ? 'Sure? Press again to clear' : 'Clear the leaderboard', 'row')
+        : '<p>No fights yet. Win a ladder or a single fight and your fighter moves to the top.</p>')
+    )
+  }
+  /** The best three next to the main menu, where the screen has room for them. */
+  function podium() {
+    const list = ranking().filter((x) => x.won + x.lost).slice(0, 3)
+    return list.length
+      ? `<button class="podium" data-id="board" aria-label="Open the leaderboard"><small>Leaderboard</small>${list.map((x, i) => `<span style="--tone:${FIGHTERS[x.id].color}"><b>${i + 1}</b>${face(x.id)}<strong>${FIGHTERS[x.id].name}</strong><i>${x.won} won<br>${x.lost} lost</i></span>`).join('')}</button>`
+      : ''
+  }
   function panel(): string {
     switch (page) {
       case 'menu':
         return (
           logo +
-          labels
-            .map((l, i) =>
-              button(
-                [...modes, 'controls', 'settings'][i],
-                icon([...modes, 'controls', 'settings'][i]) + l,
-                'item',
-              ),
-            )
-            .join('')
+          labels.map((l, i) => (i === modes.length - 1 ? '<div class="more">' : '') + button(entries[i], icon(entries[i]) + l, 'item')).join('') +
+          '</div>'
         )
+      case 'board':
+        return board()
       case 'fighter':
       case 'rival':
         return pick()
@@ -242,7 +266,9 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
             .join('')
         )
       case 'result': {
-        const { won, mode, score, stats, ladder, player, rival } = result
+        const { won, mode, score, stats, ladder, player, rival } = result,
+          mine = scores().find((x) => x.id === player)!,
+          counts = mode === 'ladder' || mode === 'single'
         return (
           head(
             mode === 'versus'
@@ -257,9 +283,10 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
             FIGHTERS[player].name + '   ' + score.join(' – ') + '   ' + FIGHTERS[rival].name,
           ) +
           (ladder ? map(ladder.rivals, ladder.index + Number(won)) : '') +
-          `<div class="summary">${[stats.damage, stats.bestCombo, stats.stars, stats.parries, stats.seconds].map((v, i) => `<div>${['Damage', 'Best combo', 'Star strikes', 'Parries', 'Time'][i]}<b>${Math.round(v)}${i === 4 ? 's' : ''}</b></div>`).join('')}</div>` +
+          `<div class="summary">${[stats.damage, stats.bestCombo, stats.stars, stats.parries, stats.seconds].map((v, i) => `<div>${['Damage', 'Best combo', 'Star strikes', 'Parries', 'Time'][i]}<b>${Math.round(v)}${i === 4 ? 's' : ''}</b></div>`).join('')}${counts ? `<div class="mine">${FIGHTERS[player].name} so far<b>${mine.won} won, ${mine.lost} lost</b></div>` : ''}</div>` +
           (won && ladder && !ladder.cleared ? button('next', 'Next fight', 'action') : '') +
           button('restart', 'Rematch', 'item') +
+          (counts ? button('board', 'Leaderboard', 'item') : '') +
           button('quit', 'Main menu', 'item')
         )
       }
@@ -304,7 +331,7 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
       bench = makeBench(main, host, touchScreen)
       return
     }
-    main.innerHTML = `<article role="dialog" aria-modal="true" aria-label="${page}">${panel()}${['menu', 'pause', 'result'].includes(page) ? '' : back}</article>`
+    main.innerHTML = `<article role="dialog" aria-modal="true" aria-label="${page}">${panel()}${['menu', 'pause', 'result'].includes(page) ? '' : back}</article>` + (page === 'menu' ? podium() : '')
     measurePanel()
     if (switched && !s.reducedMotion) {
       const slash = document.createElement('div')
@@ -321,6 +348,7 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
             : page === 'ladder'
               ? 'go'
               : ''),
+      page === 'board' && switched,
     )
   }
   let thumbnails: Promise<void> | undefined
@@ -372,10 +400,11 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
     if (id === 'restart') return host.rematch()
     if (id === 'next') return host.next()
     if (id === 'full') return host.fullscreen()
-    if (id === 'settings' || id === 'controls' || id === 'moves') {
+    if (id === 'settings' || id === 'controls' || id === 'moves' || id === 'board') {
       focusId = id
+      sure = false
       page = id
-      draw('')
+      draw(id === 'board' ? 'back' : '')
       return
     }
     if (page === 'layout') {
@@ -388,6 +417,12 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
     if (id === 'layout') {
       page = id
       draw()
+      return
+    }
+    if (id === 'forget') {
+      if (sure) forget()
+      sure = !sure
+      draw('forget')
       return
     }
     if (id === 'back') {

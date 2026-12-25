@@ -1,0 +1,64 @@
+/* ── leaderboard: wins and losses of every fighter ── */
+.ra .board article{width:min(62vw,92vh)}
+.ra .ranks{display:grid;gap:.2em}
+.ra .ranks .line{
+ display:grid;grid-template-columns:1.7em 1.9em minmax(0,1fr) 2.9em 2.9em 5.4em 4.4em;align-items:center;gap:.5em;
+ padding:.12em .6em .12em .3em;background:#3828120f;text-align:right;font-variant-numeric:tabular-nums
+}
+.ra .ranks .top{background:var(--ink);color:var(--paper);font-size:.84em;padding-block:.3em}
+.ra .ranks .top span:nth-child(3),.ra .ranks strong{text-align:left}
+.ra .ranks .line>b{text-align:center;font:400 1.15em/1 Anton,sans-serif}
+.ra .ranks .face{width:100%;margin:0;box-shadow:0 0 0 .1em var(--tone)}
+.ra .ranks strong{font:400 1.12em/1.2 Anton,sans-serif;text-transform:uppercase;transform:skew(-8deg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ra .ranks .won{color:#2f6a12;font-weight:800}
+.ra .ranks .lost{color:#a8321b;font-weight:800}
+.ra .ranks .rate{background:linear-gradient(90deg,#9fbf1c var(--rate,0%),#1618201f 0) 0 100%/100% .28em no-repeat;padding-bottom:.18em}
+.ra .ranks .line:nth-child(2):not(.new){background:var(--lime)}
+.ra .ranks .new{opacity:.5}
+.ra .board .row{align-self:flex-start}
+
+/* the best three beside the main menu */
+.ra .podium{
+ position:absolute;right:max(2.4vw,env(safe-area-inset-right));top:max(4vh,env(safe-area-inset-top));display:grid;gap:.3em;padding:1em 1.7em 1.15em 1.5em;
+ background:var(--ink);color:var(--paper);clip-path:var(--brush)
+}
+.ra .podium>small{color:var(--lime);margin-bottom:.2em}
+.podium span{display:grid;grid-template-columns:1em 2.5em 5.2em 4em;align-items:center;gap:.65em}
+.podium b{font:400 1.35em/1 Anton,sans-serif}
+.podium .face{margin:0;box-shadow:0 0 0 .12em var(--tone)}
+.podium strong{font:400 1.2em/1 Anton,sans-serif;text-transform:uppercase;transform:skew(-8deg)}
+.podium i:not(.face){font-style:normal;font-size:.86em;line-height:1.2}
+.ra .podium:is(:hover,:focus){background:var(--lime);color:var(--ink)}
+.ra .podium:is(:hover,:focus)>small{color:var(--ink)}
+.ra .menu .more{display:contents}
+.ra .mine{text-transform:none}
+.ra .summary .mine b{font-size:.96em}
+@media (max-height:590px),(orientation:portrait){
+ .ra .podium{display:none}
+}
+@media (min-height:591px) and (orientation:landscape){
+ .ra :is(.fighter,.rival) article{width:min(47vw,76vh)}
+ .ra .board article{gap:.42em}
+ .ra .board .line:not(.top){padding-block:0;font-size:.95em}
+ .ra .settings article{width:min(62vw,104vh);display:grid;grid-template-columns:1fr 1fr;align-content:safe center;gap:.5em .7em}
+ .ra .settings article>:is(small,h1,p,.back){grid-column:1/-1;justify-self:start}
+}
+@media (max-height:590px) and (orientation:landscape){
+ .ra .board article{width:min(80vw,860px)}
+ .ra .ranks{grid-template-columns:1fr 1fr;gap:.22em .7em}
+ .ra .ranks .top{display:none}
+ .ra .ranks .line{grid-template-columns:1.4em 1.8em minmax(0,1fr) auto auto 3em;gap:.45em;padding:.16em .5em}
+ .ra .ranks .best{display:none}
+ .ra .ranks .won:after{content:' won'}
+ .ra .ranks .lost:after{content:' lost'}
+ .ra .settings article>p{grid-column:1/-1}
+ /* seven entries: the last four stand two by two */
+ .ra .menu .more{display:grid;grid-template-columns:1fr 1fr;gap:.3em}
+ .ra .menu .more .item{padding-inline:.5em;gap:.4em;white-space:nowrap}
+ .ra .menu .more .glyph{width:1em;height:1em}
+}
+@media (orientation:portrait){
+ .ra .board article{width:100%}
+ .ra .ranks .line{grid-template-columns:1.4em 1.9em minmax(0,1fr) 2.2em 2.2em 3.4em;font-size:.94em}
+ .ra .ranks .best,.ra .ranks .top span:last-child{display:none}
+}

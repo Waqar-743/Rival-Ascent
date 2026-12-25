@@ -10,6 +10,7 @@ import { createDirector } from './cine'
 import { createAudio } from './audio'
 import { createUI } from './ui'
 import { inApp } from './device'
+import { record } from './record'
 import { cleanLayouts } from './ui/layout'
 
 type Flow = 'boot' | 'title' | 'menu' | 'loading' | 'walkout' | 'match' | 'ko' | 'replay' | 'victory' | 'result'
@@ -257,6 +258,7 @@ function showResult() {
     ladder: ladder ? { index: ladder.index, rivals: ladder.rivals, cleared: won && ladder.index === ladder.rivals.length - 1 } : null,
     stats: { ...stats },
   }
+  if (info.mode === 'ladder' || info.mode === 'single') record(info.player, won)
   ui.film(null, 'victory')
   ui.result(info)
   ui.show('result')

@@ -194,7 +194,7 @@
 .ra .item em {
   color: white;
 }
-.ra .item:nth-last-child(-n + 2):is(.menu *) {
+.ra .menu .more .item {
   font-size: 1.26em;
 }
 .ra .action {
