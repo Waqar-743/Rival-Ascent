@@ -75,8 +75,16 @@ export class Strip {
     // a body that lies down keeps its cloth close to it
     const firm = Math.max(data.firm, data.thigh ? Math.min(0.9, (0.8 - upright) * 1.6) : 0)
     if (this.legs.length) {
-      let most = 0
-      for (const { hip, knee, rest } of this.legs) most = Math.max(most, this.angle(point(knee, b).sub(point(hip, c)).applyQuaternion(local.copy(home).invert())) - rest)
+      let most = 0,
+        least = Infinity
+      for (const { hip, knee, rest } of this.legs) {
+        const up = Math.max(0, this.angle(point(knee, b).sub(point(hip, c)).applyQuaternion(local.copy(home).invert())) - rest)
+        most = Math.max(most, up)
+        least = Math.min(least, up)
+      }
+      // on the ground a bent knee does not hold it up: it slides down to the other leg, or off the hip
+      const slide = Math.max(0, Math.min(1, (0.8 - upright) * 1.4))
+      most = this.legs.length > 1 ? most - (most - least) * 0.85 * slide : most * (1 - 0.8 * slide)
       this.lift += (Math.min(most, 1.9) - this.lift) * (this.fresh ? 1 : 1 - Math.exp(-dt * 38))
       tilt.setFromAxisAngle(this.hinge, this.lift)
     }
