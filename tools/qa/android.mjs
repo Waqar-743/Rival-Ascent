@@ -41,9 +41,9 @@ export async function attach(tries = 120) {
   }
   const until = async (code, seconds = 120) => { for (const t = Date.now(); Date.now() - t < seconds * 1000; await sleep(500)) if (await run(code)) return true; return false }
   const size = async () => { const m = [...adb('shell', 'dumpsys', 'window', 'displays').matchAll(/cur=(\d+)x(\d+)/g)][0]; return [+m[1], +m[2]] }
-  /** Middle of an element in real screen pixels. */
+  /** Middle of an element in real screen pixels. A row further down in a long list is brought up first. */
   const spot = async (q) => {
-    const r = await run(`(()=>{const e=document.querySelector(${JSON.stringify(q)});if(!e)return null;const r=e.getBoundingClientRect();return [(r.x+r.width/2)/innerWidth,(r.y+r.height/2)/innerHeight]})()`)
+    const r = await run(`(()=>{const e=document.querySelector(${JSON.stringify(q)});if(!e)return null;let r=e.getBoundingClientRect();const m=r.y+r.height/2;if(m<8||m>innerHeight-8){e.scrollIntoView({block:"center"});r=e.getBoundingClientRect()}return [(r.x+r.width/2)/innerWidth,(r.y+r.height/2)/innerHeight]})()`)
     if (!r) throw new Error('not on the screen: ' + q)
     const [w, h] = await size(); return [Math.round(r[0] * w), Math.round(r[1] * h)]
   }
