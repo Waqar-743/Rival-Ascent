@@ -64,7 +64,7 @@ export const MOVES = {
   // finishing combinations, joined from the cuts above
   'other-side': { chain: [['vanish', .04, 1, .66], ['back-kick', .06, 1, .84]], skip: ['vanish'] },
   'red-dragon': { chain: [['lunge-jab', .02, .72, .36], ['cross', .16, .66, .25], ['jab', .1, .74, .23], ['flying-side-kick', .1, 1, .8]] },
-  'marked': { chain: [['parry', 0, .92, .42], ['cross', .16, .68, .27], ['elbow', .12, .7, .3], ['push-kick', .12, 1, .6]], skip: ['parry'] },
+  'marked': { chain: [['parry', 0, .92, .42], ['cross', .16, .68, .27], ['elbow', .12, .7, .3], ['hook-kick', .12, .95, .8]], skip: ['parry'] },
   'cut-sweep': { src: 'keyed:cut-sweep', from: 1, hit: 45, to: 95, time: .74, at: .47, limb: 'right foot' },
 }
 /** Only used inside combinations. */
