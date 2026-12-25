@@ -30,6 +30,17 @@ export const KEYED = {
     { u: .42, hip: [0, .76, .22], hips: [-8, 10, 0], chest: [0, 14, 0], head: [0, -4, 0], left: [.1, .08, .5, 0, 0], right: [-.12, .12, -.3, -40, 30], handL: [.09, -.08, .56], handR: [-.09, -.2, .54] },
     { u: .56, hip: [0, .76, .23], hips: [-8, 10, 0], chest: [0, 14, 0], head: [0, -4, 0], left: [.1, .08, .5, 0, 0], right: [-.12, .12, -.3, -40, 30], handL: [.09, -.06, .53], handR: [-.09, -.18, .51] },
     { ...stand, u: 1, hip: [0, .87, .2], left: [.1, .08, .46, -10, 0], right: [-.12, .09, -.07, -45, 12] }] },
+  // a sign with both hands, then the fist goes down to the ground and the smoke comes up
+  'vanish': { limb: 'right hand', hit: .7, keys: [stand,
+    { u: .3, hip: [0, .72, -.04], hips: [-20, 12, 0], chest: [-14, 18, 0], head: [0, 10, 0], left: [.13, .08, .2, 0, 0], right: [-.15, .1, -.26, -40, 20], handL: [.03, .02, .24], handR: [-.03, -.05, .24] },
+    { u: .5, hip: [0, .7, -.05], hips: [-20, 13, 0], chest: [-14, 20, 0], head: [0, 12, 0], left: [.13, .08, .2, 0, 0], right: [-.15, .1, -.26, -40, 20], handL: [.03, .03, .23], handR: [-.03, -.04, .23] },
+    { u: .7, hip: [.02, .42, .02], hips: [-10, 34, 0], chest: [14, 58, 0], head: [6, 30, 0], left: [.15, .08, .24, 5, 0], right: [-.14, .16, -.3, -20, 50], handL: [.26, -.2, .2], handR: [-.05, -.5, .3] },
+    { u: 1, hip: [.02, .4, .02], hips: [-10, 34, 0], chest: [14, 58, 0], head: [4, 34, 0], left: [.15, .08, .24, 5, 0], right: [-.14, .16, -.3, -20, 50], handL: [.28, -.22, .18], handR: [-.05, -.5, .3] }] },
+  // the open lead hand wipes a strike aside while the other one is already loaded
+  'parry': { limb: 'left hand', hit: .5, keys: [stand,
+    { u: .3, hip: [-.02, .84, -.07], hips: [-52, 2, 0], chest: [-60, 0, 4], head: [-6, 0, 0], left: [.09, .1, .24, -12, 0], right: [-.13, .08, -.28, -55, 0], handL: [.3, .08, .38], handR: [-.13, -.14, .1] },
+    { u: .56, hip: [.04, .82, .02], hips: [-46, 6, 0], chest: [-44, 8, -3], head: [0, 2, 0], left: [.1, .08, .3, -8, 0], right: [-.13, .08, -.27, -55, 0], handL: [-.06, .1, .4], handR: [-.13, -.15, .08] },
+    { u: 1, hip: [.03, .84, .08], hips: [-38, 8, 0], chest: [-34, 12, 0], head: [0, 2, 0], left: [.1, .08, .36, -8, 0], right: [-.12, .09, -.2, -48, 10], handL: [.02, -.02, .34], handR: [-.12, -.1, .16] }] },
   // shoulder first, legs driving
   'shoulder': { limb: 'right hand', part: 'shoulder', hit: .48, keys: [stand,
     { u: .2, hip: [0, .7, -.06], hips: [-50, 24, 0], chest: [-55, 34, 0], head: [0, 10, 0], left: [.1, .12, .26, 0, 0], right: [-.14, .1, -.28, -40, 20], handL: [.22, -.2, .22], handR: [-.18, -.3, .12] },

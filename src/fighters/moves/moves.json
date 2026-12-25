@@ -49,5 +49,8 @@
   "air-axe-kick": {"at":1653,"frames":29,"time":0.58,"hit":0.5,"limb":"footL","step":0.149,"end":0.168,"side":0.067,"far":1.012,"height":1.411},
   "air-spin-kick": {"at":1682,"frames":30,"time":0.6,"hit":0.5,"limb":"footL","step":0,"end":-0.001,"side":0.23,"far":1.143,"height":1.274},
   "spin-sweep": {"at":1712,"frames":42,"time":0.86,"hit":0.52,"limb":"footL","step":0,"end":-0.002,"side":-0.001,"far":1.142,"height":0.077},
-  "cut-sweep": {"at":1754,"frames":37,"time":0.74,"hit":0.47,"limb":"footL","step":0,"end":-0.001,"side":-0.001,"far":1.069,"height":0.059}
+  "other-side": {"at":1754,"frames":73,"time":1.5,"hit":0.714,"limb":"footL","step":0,"end":0,"side":0,"far":1.199,"height":1.3},
+  "red-dragon": {"at":1827,"frames":80,"time":1.64,"hit":0.729,"limb":"footR","step":0,"end":0,"side":0,"far":1.067,"height":1.686,"beats":[{"hit":0.138,"limb":"fistR","far":1.178,"height":1.411},{"hit":0.299,"limb":"fistL","far":0.987,"height":1.564},{"hit":0.442,"limb":"fistR","far":0.898,"height":1.588}]},
+  "marked": {"at":1907,"frames":77,"time":1.59,"hit":0.777,"limb":"footR","step":0,"end":0,"side":0,"far":1.062,"height":0.888,"beats":[{"hit":0.349,"limb":"fistL","far":0.987,"height":1.564},{"hit":0.538,"limb":"fistR","joint":true,"far":0.448,"height":1.442}]},
+  "cut-sweep": {"at":1984,"frames":37,"time":0.74,"hit":0.47,"limb":"footL","step":0,"end":-0.001,"side":-0.001,"far":1.069,"height":0.059}
 }

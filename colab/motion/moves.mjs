@@ -61,5 +61,14 @@ export const MOVES = {
   'air-spin-kick': { src: 'G20_ReverseSpinCrescentRight', from: 15, hit: 31, to: 43, time: .6, at: .5, limb: 'right foot', snap: 1, air: true, bend: [['left leg', 84, hold(0, .3, .7, 1)]] },
   // along the floor
   'spin-sweep': { src: 'keyed:spin-sweep', from: 1, hit: 50, to: 95, time: .86, at: .52, limb: 'right foot' },
+  // finishing combinations, joined from the cuts above
+  'other-side': { chain: [['vanish', .04, 1, .66], ['back-kick', .06, 1, .84]], skip: ['vanish'] },
+  'red-dragon': { chain: [['lunge-jab', .02, .72, .36], ['cross', .16, .66, .25], ['jab', .1, .74, .23], ['flying-side-kick', .1, 1, .8]] },
+  'marked': { chain: [['parry', 0, .92, .42], ['cross', .16, .68, .27], ['elbow', .12, .7, .3], ['push-kick', .12, 1, .6]], skip: ['parry'] },
   'cut-sweep': { src: 'keyed:cut-sweep', from: 1, hit: 45, to: 95, time: .74, at: .47, limb: 'right foot' },
+}
+/** Only used inside combinations. */
+export const PARTS = {
+  'vanish': { src: 'keyed:vanish', from: 1, hit: 67, to: 95, time: .62, at: .7, limb: 'right hand', face: 'hips', turn: -35 },
+  'parry': { src: 'keyed:parry', from: 1, hit: 48, to: 95, time: .46, at: .5, limb: 'left hand', face: 'hips', turn: -35 },
 }

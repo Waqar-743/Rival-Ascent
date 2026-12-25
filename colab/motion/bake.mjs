@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { Quaternion, Vector3 } from 'three'
 import { fetchSource, read } from './source.mjs'
 import { keyed } from './keyed.mjs'
-import { MOVES } from './moves.mjs'
+import { MOVES, PARTS } from './moves.mjs'
 
 const RATE = 48, TRACKS = 14, UP = new Vector3(0, 1, 0)
 const flip = (q) => new Quaternion(q.x, -q.y, -q.z, q.w), mirror = (v) => new Vector3(-v.x, v.y, v.z)
@@ -66,6 +66,24 @@ export function cut(src, m) {
   const step = end.z * at.z < 0 ? 0 : Math.sign(end.z) * Math.min(Math.abs(end.z), Math.abs(at.z)), num = (v) => +v.toFixed(3)
   return { frames, info: { frames: n, time: m.time, hit: m.at, limb: socket, ...(['knee', 'elbow', 'shoulder'].includes(part) ? { joint: true } : {}), step: num(step), end: num(end.z), side: num(end.x), far: num(reach.z - step), height: num(reach.y + (lift ? lift(m.at) : 0)) }, was: { hit: m.hit, side: +end.x.toFixed(2), off: +reach.x.toFixed(2) } }
 }
+/** Several cuts in a row. parts: [name, from u, to u, seconds] */
+export function join(m, get) {
+  const parts = m.chain.map(([name, a, b, time]) => ({ ...get(name), name, a, b, time })), total = parts.reduce((s, p) => s + p.time, 0), n = Math.round(total * RATE) + 1, melt = .075; let t0 = 0
+  for (const p of parts) { p.start = t0; t0 += p.time }
+  // a pose without the ground that is covered: the game moves the body
+  const at = (p, t) => {
+    const u = Math.min(1, Math.max(0, p.a + (t / p.time) * (p.b - p.a))), f = u * (p.frames.length - 1), i = Math.min(p.frames.length - 2, Math.floor(f)), [x, y] = [p.frames[i], p.frames[i + 1]], k = f - i, { hit, step, end, side } = p.info
+    const e = Math.min(1, Math.max(0, (u - hit) / (1 - hit))), ground = u < hit ? step * (1 - Math.cos(Math.PI * u / hit)) / 2 : step + (end - step) * e * e * (3 - 2 * e), mid = x.mid.clone().lerp(y.mid, k); mid.z -= ground; mid.x -= side * u
+    return { q: x.q.map((r, j) => r.clone().slerp(y.q[j], k)), mid }
+  }
+  const frames = Array.from({ length: n }, (_, i) => {
+    const t = Math.min(total - 1e-6, i / RATE), j = parts.findLastIndex((p) => t >= p.start), p = parts[j], now = at(p, t - p.start), old = parts[j - 1]
+    if (!old || t - p.start >= melt) return now
+    let k = (t - p.start) / melt; k = k * k * (3 - 2 * k); const was = at(old, t - old.start); return { q: was.q.map((r, x) => r.slerp(now.q[x], k)), mid: was.mid.lerp(now.mid, k) }
+  })
+  const blows = parts.map((p) => ({ hit: +((p.start + (p.info.hit - p.a) / (p.b - p.a) * p.time) / total).toFixed(3), limb: p.info.limb, ...(p.info.joint ? { joint: true } : {}), far: p.info.far, height: p.info.height, skip: m.skip?.includes(p.name) })).filter((b) => !b.skip).map(({ skip, ...b }) => b), last = blows.pop()
+  return { frames, info: { frames: n, time: +total.toFixed(3), hit: last.hit, limb: last.limb, ...(last.joint ? { joint: true } : {}), step: 0, end: 0, side: 0, far: last.far, height: last.height, ...(blows.length ? { beats: blows } : {}) }, was: {} }
+}
 function pack(clips) {
   const total = clips.reduce((s, c) => s + c.frames.length, 0), out = new Int16Array(total * (3 + TRACKS * 3)); let o = 0
   for (const { frames } of clips) for (const { q, mid } of frames) {
@@ -79,8 +97,10 @@ if (process.argv[1]?.endsWith('bake.mjs')) {
   const dir = process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : (process.env.RA ?? '/content/ra') + '/motion', only = process.argv.includes('--only') ? process.argv.at(-1).split(',') : null, open = {}, clips = [], index = {}
   for (const [name, m] of Object.entries(MOVES)) {
     if (only && !only.includes(name)) continue
-    const src = (open[m.src] ??= m.src.startsWith('keyed:') ? keyed(m.src.slice(6)) : read(await fetchSource(m.src, dir))), c = cut(src, m); let at = clips.reduce((s, x) => s + x.frames.length, 0); index[name] = { at, ...c.info }; clips.push(c)
-    console.log(name.padEnd(18), m.src.padEnd(18), JSON.stringify(c.info), JSON.stringify(c.was))
+    const load = async (x) => (open[x.src] ??= x.src.startsWith('keyed:') ? keyed(x.src.slice(6)) : read(await fetchSource(x.src, dir)))
+    for (const [part] of m.chain ?? []) await load(MOVES[part] ?? PARTS[part])
+    const c = m.chain ? join(m, (part) => { const x = MOVES[part] ?? PARTS[part]; return cut(open[x.src], x) }) : cut(await load(m), m); let at = clips.reduce((s, x) => s + x.frames.length, 0); index[name] = { at, ...c.info }; clips.push(c)
+    console.log(name.padEnd(18), (m.src ?? 'chain').padEnd(18), JSON.stringify(c.info), JSON.stringify(c.was))
   }
   const out = new URL('../../src/fighters/moves/', import.meta.url); mkdirSync(out, { recursive: true })
   const bin = pack(clips); writeFileSync(new URL('moves.bin', out), Buffer.from(bin.buffer)); writeFileSync(new URL('moves.json', out), '{\n' + Object.entries(index).map(([k, v]) => `  "${k}": ${JSON.stringify(v)}`).join(',\n') + '\n}\n')
