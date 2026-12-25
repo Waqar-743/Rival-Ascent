@@ -972,3 +972,4 @@
   .ra :is(.fighter,.rival) .back { position:absolute; top:2.2vh; right:6%; padding:.3em .7em }
   .ra :is(.fighter,.rival) .tactic { min-height:2.4em }
 }
+.ra .film > :not(.caption,.skip) { display:none }

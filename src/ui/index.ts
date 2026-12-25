@@ -273,11 +273,13 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
     }
     if (page === 'film') {
       filmKey = ''
-      main.innerHTML = '<div class="caption"></div>' + button('skip', 'Skip ›', 'skip')
+      if (!hud) main.innerHTML = ''
+      main.insertAdjacentHTML('beforeend', '<div class="caption"></div>' + button('skip', 'Skip ›', 'skip'))
       return
     }
     if (page === 'match') {
-      hud = makeHud(main, host, () => act('pause'))
+      if (hud) for (const node of main.querySelectorAll('.caption,.skip')) node.remove()
+      else hud = makeHud(main, host, () => act('pause'))
       return
     }
     main.innerHTML = `<article role="dialog" aria-modal="true" aria-label="${page}">${panel()}${['menu', 'pause', 'result'].includes(page) ? '' : back}</article>`
@@ -301,10 +303,14 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
   }
   let thumbnails: Promise<void> | undefined
   function show(next: Screen) {
+    // The replay runs over the match page, so a thumb that rests on the stick is still there in the next round.
+    const between = (screen === 'match' && next === 'film') || (screen === 'film' && next === 'match')
     paused = false
     screen = page = next
-    hud?.dispose()
-    hud = undefined
+    if (!between) {
+      hud?.dispose()
+      hud = undefined
+    }
     sub.textContent = ''
     if (next === 'match') pair = [choice.player, choice.rival]
     if (next === 'fighter' || next === 'rival') host.previewFighter(selected())
@@ -328,6 +334,7 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
       paused = true
       host.pause(true)
       hud?.dispose()
+      hud = undefined
       page = 'pause'
       draw()
       return
