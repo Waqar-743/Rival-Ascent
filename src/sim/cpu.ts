@@ -42,6 +42,7 @@ export function brain(level: Difficulty, random: () => number) {
     i.guard = i.sprint = false
     if (f.mode !== 'free') {
       if (f.attack?.slot === 'punch' && f.attack.connected && random() < level * 0.13) i.punch = true
+      if (f.attack?.move === 'kick' && f.attack.connected && random() < 0.06 + level * 0.08) i.kickReleased = true
       return i
     }
     const x = b.pos.x - f.pos.x,

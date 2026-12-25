@@ -422,7 +422,7 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
     shot(point, 2.05, angle, height, 6.9, 54, 0, 0)
     vfx.begin(t, quiet)
   }
-  const shown: MoveKey[] = ['star', 'heavy', 'kick', 'special', 'dash']
+  const shown: MoveKey[] = ['star', 'spin', 'heavy', 'kick', 'special', 'dash']
   function solo(v: FighterView) {
     const win = mode === 'victory'
     place(v, 0, 0, -0.18)

@@ -19,8 +19,8 @@ export interface Vec3 { x: number; y: number; z: number }
 /** What a move counts as: decides sounds, effects and what it does to the rival. */
 export type MoveSlot = 'punch' | 'kick' | 'heavy' | 'low' | 'special'
 /** Every move a fighter owns. cross = second hit of the chain, heavy = its finisher, star = a perfectly timed kick,
-    air = out of a jump, dash = out of a sprint. */
-export type MoveKey = MoveSlot | 'cross' | 'star' | 'air' | 'dash'
+    spin = the 360° kick after a first kick, air = the jumping kick, dash = out of a sprint. */
+export type MoveKey = MoveSlot | 'cross' | 'star' | 'spin' | 'air' | 'dash'
 export type HitKind = 'high' | 'mid' | 'low' | 'throw' | 'quake'
 export interface MoveDef {
   slot: MoveSlot

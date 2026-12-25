@@ -175,6 +175,38 @@ test('three timed taps reach the finisher for the whole roster', () => {
   }
 })
 
+test('two kicks in a row end in the 360 degree kick, for the whole roster', () => {
+  for (const id of Object.keys(FIGHTERS) as FighterId[]) {
+    const { a, run } = setup(id)
+    // the second tap comes when the first kick has just landed
+    const tap = () => { run(6, { kickHeld: true }); run(1, { kickReleased: true }) },
+      now = () => a.attack?.move as string | undefined
+    tap()
+    assert.equal(now(), 'kick', id)
+    for (let i = 0; i < 150 && !a.attack?.connected; i++) run(1)
+    run(3)
+    tap()
+    for (let i = 0; i < 90 && now() !== 'spin'; i++) run(1)
+    assert.equal(now(), 'spin', id)
+  }
+  // two very quick taps count too, also when nobody is there to be hit
+  const { a, b, run } = setup('slate'),
+    tap = () => { run(4, { kickHeld: true }); run(1, { kickReleased: true }) }
+  b.pos.x = a.pos.x > 0 ? -6 : 6
+  tap()
+  run(8)
+  tap()
+  for (let i = 0; i < 150 && a.attack?.move !== 'spin'; i++) run(1)
+  assert.equal(a.attack?.move, 'spin')
+})
+
+test('every fighter has a turning kick on the ground and a kick in the air', () => {
+  for (const f of Object.values(FIGHTERS)) {
+    assert.match(String(f.moves.spin.clip), /back-kick|hook-kick|spin-crescent|twist-kick|tornado/, f.id)
+    assert.match(String(f.moves.air.clip), /^air-.*kick$/, f.id)
+  }
+})
+
 test('touch sprint requires sustained extension and resets on release or clear', () => {
   let t = 0
   const input = createInput({

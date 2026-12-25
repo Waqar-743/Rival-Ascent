@@ -31,20 +31,21 @@ const techniques: [MoveKey, 'punch' | 'kick' | 'low' | 'special', string][] = [
   ['punch', 'punch', ''],
   ['heavy', 'punch', '×3'],
   ['kick', 'kick', ''],
+  ['spin', 'kick', '×2'],
+  ['air', 'kick', 'jump'],
   ['star', 'kick', 'hold'],
   ['dash', 'punch', 'run'],
-  ['air', 'kick', 'jump'],
   ['low', 'low', ''],
   ['special', 'special', ''],
 ]
 /** The help page for thumbs. */
 const thumbs = [
   ['punch', 'Quick strike. Three in a row end in a finisher. While running: a flying strike.'],
-  ['kick', 'Tap to kick. Hold, then let go in the green for a Star Strike.'],
+  ['kick', 'Tap twice for a 360° kick. Hold, then let go in the green for a Star Strike.'],
   ['low', 'Your own technique, different for every fighter.'],
   ['guard', 'Hold to block. Tap just before a hit to parry.'],
   ['dodge', 'Slip out of the way.'],
-  ['jump', 'Over sweeps. Kick or punch in the air for a jumping attack.'],
+  ['jump', 'Over sweeps. Kick in the air for a jumping kick.'],
   ['special', 'Glows when your energy is full.'],
 ]
 const options: Record<keyof Settings, string> = {
@@ -123,7 +124,7 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
         // fingers see the round button itself, everybody else the key
         return touchScreen && !pad
           ? `<div><i class="act ${button}">${icon(button)}</i>${name}${how ? ` <em>${how}</em>` : ''}</div>`
-          : `<div>${icon(button)} ${name}<kbd>${how === '×3' ? key + ' ×3' : how ? how + ' ' + key : key}</kbd></div>`
+          : `<div>${icon(button)} ${name}<kbd>${how[0] === '×' ? key + ' ' + how : how ? how + ' ' + key : key}</kbd></div>`
       })
       .join('')}</div>`
   }
@@ -226,7 +227,7 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
         return (
           head('How to play', 'Controls') +
           `<table><thead><tr><th>Action</th><th>${icon('keys')} Arrows</th><th>WASD</th><th>${icon('pad')} Pad</th><th>P2 Num</th></tr></thead><tbody>${keys.map((r) => '<tr>' + r.map((x) => '<td>' + x + '</td>').join('') + '</tr>').join('')}</tbody></table>
- <p>Hold kick and release in green for a Star Strike. Chain three punches for a finisher. Special needs full energy.</p><p>Attack while running for a flying strike, or in the air for a jumping kick.</p><p>Hold sprint to run, tap to dodge. Guard just before impact to parry. In two players, P1 uses WASD and P2 uses arrows and the number pad.</p><p>Mouse only: click the keys and drag the round stick. Turn on Keep moving to walk while you attack.</p>`
+ <p>Hold kick and release in green for a Star Strike. Chain three punches for a finisher. Special needs full energy.</p><p>Tap kick twice for a 360° kick. Kick in the air for a jumping kick. Attack while running for a flying strike.</p><p>Hold sprint to run, tap to dodge. Guard just before impact to parry. In two players, P1 uses WASD and P2 uses arrows and the number pad.</p><p>Mouse only: click the keys and drag the round stick. Turn on Keep moving to walk while you attack. In Settings you can move every button.</p>`
         )
       case 'moves':
         return (
