@@ -252,8 +252,9 @@ void main(){
     corner(p[9], p[10], p[11], 0, 1, k[3])
   }
   /** A band through points: fill line.x y z w (width) k (strength), then lay it down. The picture runs along it, mirrored so that it never ends. */
-  const LONG = 48,
-    line = { x: new Float32Array(LONG), y: new Float32Array(LONG), z: new Float32Array(LONG), w: new Float32Array(LONG), k: new Float32Array(LONG) }
+  const LONG = 64,
+    row = () => new Float32Array(LONG),
+    line = { x: row(), y: row(), z: row(), w: row(), k: row(), ix: row(), iy: row(), iz: row() }
   const wave = (u: number) => {
     const f = u - 2 * Math.floor(u / 2)
     return f > 1 ? 2 - f : f
@@ -299,6 +300,21 @@ void main(){
       pz = sz
     }
   }
+  /** A cloth of air between two paths: line.x y z outside, line.ix iy iz inside. Where it turns its edge to the lens there is nothing to see. */
+  function sweep(n: number, from: number, step: number) {
+    const { x, y, z, k, ix, iy, iz } = line
+    for (let i = 1; i < n; i++) {
+      if (full()) return
+      const s = wave(from + (i - 1) * step),
+        t = wave(from + i * step),
+        a = k[i - 1],
+        b = k[i]
+      corner(x[i - 1], y[i - 1], z[i - 1], s, 0.5, a)
+      corner(x[i], y[i], z[i], t, 0.5, b)
+      corner(ix[i], iy[i], iz[i], t, 1, b * 0.2)
+      corner(ix[i - 1], iy[i - 1], iz[i - 1], s, 1, a * 0.2)
+    }
+  }
   function begin() {
     used.fill(0)
     right.set(1, 0, 0).applyQuaternion(camera.quaternion)
@@ -338,6 +354,7 @@ void main(){
     beam,
     patch,
     band,
+    sweep,
     begin,
     end,
     dispose() {

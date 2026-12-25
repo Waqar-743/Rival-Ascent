@@ -1,5 +1,5 @@
 ﻿import * as T from 'three'
-import type { ArenaView, FighterId, FighterView, GameEvent, MoveSlot, Stage, Vec3 } from '../contract'
+import type { ArenaView, FighterId, FighterView, GameEvent, MoveKey, Stage, Vec3 } from '../contract'
 import { lamp } from '../arena/lamp'
 import { ambient } from '../arena/pack'
 import { FIGHTERS } from '../data'
@@ -52,7 +52,7 @@ const solid = (k: Kind): k is 'rock' | 'ice' | 'petal' | 'leaf' => k === 'rock' 
 export function effects(stage: Stage) {
   const air = createStream(stage),
     bits = createBits(stage),
-    { pen, line, ink, body, layer, cell, still, sprite, post, flat, beam, band, right, up } = air
+    { pen, line, ink, body, layer, cell, still, sprite, post, flat, beam, band, sweep, right, up } = air
   const light = new T.PointLight(0xffffff, 0, 8, 1.7)
   light.name = 'Lamp'
   stage.scene.add(light)
@@ -85,7 +85,18 @@ export function effects(stage: Stage) {
     end: vec(),
   }))
   type Bit = (typeof pool)[number]
-  const trails = [0, 1].map(() => ({ points: Array.from({ length: 16 }, vec), n: 0, slot: '', wet: 0 }))
+  const REACH = 14,
+    trails = [0, 1].map(() => ({
+      /** where the striking hand or foot was, newest first, with the inner edge, the age and the speed */
+      points: Array.from({ length: REACH }, () => ({ x: 0, y: 0, z: 0, ix: 0, iy: 0, iz: 0, age: 0, speed: 0 })),
+      n: 0,
+      move: '',
+      wet: 0,
+      feet: [vec(), vec()],
+      up: [0, 0],
+      air: 0,
+      calm: 9,
+    }))
   let cursor = 0,
     clock = 0,
     dtLast = 1 / 60,
@@ -171,14 +182,18 @@ export function effects(stage: Stage) {
     }
   }
   /** Sweat knocked off by a blow. */
-  function sweat(o: Vec3, n: number, speed: number) {
-    for (let i = 0; i < n; i++) shade(fling(spawn('drop', o, 0.008 + 0.014 * random() ** 2, 0.5, 'white', 0.8), speed, 0.9), 0.7, 0.76, 0.8, 0.8)
+  function sweat(o: Vec3, n: number, speed: number, dir?: Vec3) {
+    for (let i = 0; i < n; i++) {
+      const s = shade(fling(spawn('drop', o, 0.007 + 0.014 * random() ** 2, 0.55, 'white', 0.8), speed * (dir ? 0.6 : 1), 0.9), 0.7, 0.76, 0.8, 0.8)
+      // It flies on in the direction of the blow.
+      if (dir) s.v.addScaledVector(dir as T.Vector3, speed * (0.25 + 0.75 * random()))
+    }
   }
-  function burst(o: Vec3, hue: Hue, big = false, guard = false, jab = false, id?: FighterId, star = false) {
+  function burst(o: Vec3, hue: Hue, big = false, guard = false, jab = false, id?: FighterId, star = false, dir?: Vec3) {
     lens.subVectors(stage.camera.position, o).normalize()
     p.set(o.x, o.y, o.z).addScaledVector(lens, 0.22)
     if (!quiet) {
-      const s = spawn('flash', p, big ? (guard ? 1.1 : 1.9) : jab ? 0.55 : guard ? 0.6 : 0.85, big ? 0.2 : 0.11, hue, big ? 2 : 1.35)
+      const s = spawn('flash', p, big ? (guard ? 1.1 : star ? 1.35 : 1.9) : jab ? 0.55 : guard ? 0.6 : 0.85, big ? 0.2 : 0.11, hue, big ? 2 : 1.35)
       s.turn *= 0.2
       shine(p, hue, big ? 17 : 6)
       if (glow.power < (big ? 14 : 5)) {
@@ -193,15 +208,18 @@ export function effects(stage: Stage) {
       smoke(p, 2, 0.6, 0.58, 0.55, 0.16, 0.2, 0.5, 0.5)
       return
     }
-    sweat(o, big ? 26 : jab ? 9 : 16, big ? 3.6 : 2.5)
+    sweat(o, big ? 30 : jab ? 10 : 20, big ? 3.8 : jab ? 2.3 : 3, dir)
     smoke(o, big ? 4 : 2, 0.62, 0.59, 0.55, big ? 0.24 : 0.16, big ? 0.34 : 0.2, 0.62, 0.65)
     if (!big) {
-      if (!jab) sparks(p, 7, hue, 2.6, 1.2, 0.011, 0.24)
+      if (!jab) {
+        sparks(p, 7, hue, 2.6, 1.2, 0.011, 0.24)
+        if (!quiet) spawn('ring', p, 0.95, 0.2, 'white', 0.42)
+      }
       return
     }
     if (!quiet) {
-      spawn('ring', p, 2.3, 0.36, hue, 1.1)
-      spawn('halo', o, 2.7, 0.5, hue, 0.9).p.y = 0.03
+      spawn('ring', p, star ? 1.55 : 2.3, star ? 0.28 : 0.36, hue, star ? 0.85 : 1.1)
+      spawn('halo', o, star ? 2 : 2.7, star ? 0.4 : 0.5, hue, star ? 0.65 : 0.9).p.y = 0.03
     }
     sparks(p, star ? 34 : 24, hue, 6, 1.9, 0.02, 0.5)
     if (star || !id) return
@@ -271,7 +289,7 @@ export function effects(stage: Stage) {
         break
       case 'hit': {
         const power = e.slot === 'special' && !!actor
-        burst(e.pos, e.star ? 'star' : power ? hueOf[actor!.id] : 'warm', e.star || power, false, e.slot === 'punch', power ? actor!.id : undefined, e.star)
+        burst(e.pos, e.star ? 'star' : power ? hueOf[actor!.id] : 'warm', e.star || power, false, e.slot === 'punch', power ? actor!.id : undefined, e.star, e.dir)
         break
       }
       case 'parry':
@@ -602,15 +620,83 @@ export function effects(stage: Stage) {
         }
     }
   }
-  function limb(v: FighterView, i: number, slot: MoveSlot | null, u: number, charge: number, star: boolean, dt: number, connected = false, target?: FighterView) {
+  /** Dust where a foot comes back to the ground after a kick, and under a body that takes off or lands. */
+  function steps(v: FighterView, tr: (typeof trails)[number], busy: boolean, dt: number) {
+    tr.calm = busy ? 0 : tr.calm + dt
+    if (dt <= 0) return
+    for (let s = 0; s < 2; s++) {
+      const foot = v.socket(s ? 'footR' : 'footL', tr.feet[s])
+      if (foot.y > 0.34) tr.up[s] = 1
+      else if (tr.up[s] && foot.y < 0.17) {
+        tr.up[s] = 0
+        if (tr.calm < 0.5) dust(foot, 5)
+      }
+    }
+    const low = min(tr.feet[0].y, tr.feet[1].y)
+    q.addVectors(tr.feet[0], tr.feet[1]).multiplyScalar(0.5)
+    if (!tr.air && low > 0.24) {
+      tr.air = 1
+      if (busy) dust(q, 5)
+    } else if (tr.air && low < 0.15) {
+      tr.air = 0
+      if (tr.calm < 0.5) dust(q, 12)
+    }
+  }
+  /** Air torn open by a fast hand or foot. */
+  function trail(v: FighterView, tr: (typeof trails)[number], swift: boolean, hue: Hue, foot: boolean, dt: number) {
+    const life = swift ? 0.3 : foot ? 0.25 : 0.17,
+      pts = tr.points
+    if (dt > 0) {
+      for (let j = 0; j < tr.n; j++) pts[j].age += dt
+      while (tr.n && pts[tr.n - 1].age > life) tr.n--
+    }
+    if (tr.n < 3) return
+    const tone = shineOf[hueOf[v.id]],
+      fine = 5,
+      count = min(64, (tr.n - 1) * fine + 1)
+    for (let l = 0; l < count; l++) {
+      const j = min(tr.n - 2, floor(l / fine)),
+        t = l / fine - j,
+        a = pts[max(0, j - 1)],
+        b = pts[j],
+        c = pts[j + 1],
+        d = pts[min(tr.n - 1, j + 2)]
+      // Round curve through the few pictures a fast kick lasts.
+      const at = (k: 'x' | 'y' | 'z' | 'ix' | 'iy' | 'iz') => b[k] + 0.5 * t * (c[k] - a[k] + t * (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k] + t * (3 * (b[k] - c[k]) + d[k] - a[k])))
+      line.x[l] = at('x')
+      line.y[l] = at('y')
+      line.z[l] = at('z')
+      line.ix[l] = at('ix')
+      line.iy[l] = at('iy')
+      line.iz[l] = at('iz')
+      const age = 1 - (b.age + (c.age - b.age) * t) / life,
+        speed = b.speed + (c.speed - b.speed) * t
+      line.k[l] = clamp(age) ** 1.2 * clamp((speed - 2.2) / (foot ? 5 : 4))
+      line.w[l] = (swift ? 0.34 : foot ? 0.24 : 0.17) * (0.25 + 0.75 * clamp(age))
+    }
+    // A soft sheet of torn air inside the curve, and bright strands along the hand or foot itself.
+    layer(1)
+    cell('dot')
+    ink(swift ? 0.6 : 0.5, 0.25, swift ? 0.55 : 0.12, hue)
+    body(0.6 + 0.4 * tone[0], 0.6 + 0.4 * tone[1], 0.6 + 0.4 * tone[2])
+    sweep(count, 0.5, 0)
+    cell('wisp')
+    ink(1, 0.2, swift ? 0.6 : 0.2, hue)
+    band(count, clock * 2, 0.03)
+    layer(2)
+    ink(1, 1, swift ? 1.6 : 0.9, hue)
+    band(count, 0.3 + clock * 2, 0.025)
+  }
+  function limb(v: FighterView, i: number, move: MoveKey | null, u: number, charge: number, star: boolean, dt: number, connected = false, target?: FighterView) {
     dtLast = dt
     const tr = trails[i],
       id = v.id,
       def = FIGHTERS[id],
-      special = slot === 'special',
+      special = move === 'special',
       hue: Hue = star ? 'star' : special ? hueOf[id] : 'white'
+    steps(v, tr, !!move && u < 0.98, dt)
     if (charge >= 0) {
-      v.socket(def.moves.kick.limb, center)
+      v.socket(def.moves.star.limb, center)
       const tone: Hue = charge >= STAR_MIN && charge <= STAR_MAX ? 'star' : 'warm'
       layer(2)
       cell('dot')
@@ -635,36 +721,32 @@ export function effects(stage: Stage) {
       shine(center, tone, 3 + 4 * charge)
       if (random() < dt * 34) sparks(center, 1, tone, 1.2, 1.4, 0.01, 0.3)
     }
-    if (!slot || u > 0.94) {
-      tr.n = 0
+    if (!move || u > 0.94) {
+      tr.move = ''
+      trail(v, tr, false, hue, true, dt)
       return
     }
-    if (slot !== tr.slot) {
-      tr.slot = slot
+    if (move !== tr.move) {
+      tr.move = move
       tr.n = 0
     }
-    v.socket(def.moves[slot].limb, center)
+    const limb = def.moves[move].limb,
+      foot = limb.startsWith('foot')
+    v.socket(limb, center)
+    v.socket(foot ? 'hips' : 'chest', tip)
     if (dt > 0) {
-      tr.n = min(tr.points.length, tr.n + 1)
-      for (let j = tr.n - 1; j > 0; j--) tr.points[j].copy(tr.points[j - 1])
-      tr.points[0].copy(center)
+      const last = tr.points[0],
+        speed = tr.n ? hypot(center.x - last.x, center.y - last.y, center.z - last.z) / dt : 0
+      tr.n = min(REACH, tr.n + 1)
+      const x = tr.points[tr.n - 1]
+      // a new point goes in front, the oldest one is used again for it
+      for (let j = tr.n - 1; j > 0; j--) tr.points[j] = tr.points[j - 1]
+      tr.points[0] = x
+      const inner = foot ? 0.42 : 0.34
+      Object.assign(x, { x: center.x, y: center.y, z: center.z, ix: center.x + (tip.x - center.x) * inner, iy: center.y + (tip.y - center.y) * inner, iz: center.z + (tip.z - center.z) * inner, age: 0, speed })
     }
     const k = min(1, u * 7, (0.94 - u) * 5)
-    if (tr.n > 2) {
-      for (let j = 0; j < tr.n; j++) {
-        const x = tr.points[j],
-          s = 1 - j / tr.n
-        line.x[j] = x.x
-        line.y[j] = x.y
-        line.z[j] = x.z
-        line.w[j] = (special || star ? 0.36 : 0.2) * (0.35 + 0.65 * s)
-        line.k[j] = k * s * min(1, (j + 1) * 0.5)
-      }
-      layer(2)
-      cell('wisp')
-      ink(special || star ? 0.95 : 0.3, 1, special || star ? 1.5 : 0.8, hue)
-      band(tr.n, clock * 2, 0.12)
-    }
+    trail(v, tr, special || star, hue, foot, dt)
     if (!special) return
     const o = v.root.position,
       strike = def.moves.special.hit,
@@ -1186,7 +1268,7 @@ export function effects(stage: Stage) {
   function clear() {
     shell.visible = false
     for (const s of pool) s.life = 0
-    for (const t of trails) t.n = 0
+    for (const t of trails) t.n = t.air = t.up[0] = t.up[1] = 0
     glow.power = want.power = light.intensity = 0
     lamp.glow.value.setRGB(0, 0, 0)
     air.begin()

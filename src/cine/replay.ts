@@ -1,8 +1,8 @@
-﻿import type { FighterView, GameEvent, MatchState, MoveSlot } from '../contract'
+﻿import type { FighterView, GameEvent, MatchState, MoveKey } from '../contract'
 const capacity = 384
 const track = () => ({
   pose: new Float32Array(0),
-  slot: null as MoveSlot | null,
+  move: null as MoveKey | null,
   u: 0,
   charge: -1,
   star: false,
@@ -46,7 +46,7 @@ export function recorder() {
       const s = m.fighters[i],
         r = f.actors[i]
       views[i].capture(r.pose)
-      r.slot = s.attack?.slot ?? null
+      r.move = s.attack?.move ?? null
       r.u = s.attack?.u ?? 0
       if (s.bloom) Object.assign(r.bloom, s.bloom)
       else r.bloom.age = -1

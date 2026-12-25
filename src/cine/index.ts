@@ -544,7 +544,7 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
       const s = m.fighters[i],
         a = s.attack
       if (s.bloom) vfx.flower(s.bloom)
-      vfx.limb(views[i], i, a?.slot ?? null, a?.u ?? 0, s.charge, !!a?.star, dt, a?.connected, views[1-i])
+      vfx.limb(views[i], i, a?.move ?? null, a?.u ?? 0, s.charge, !!a?.star, dt, a?.connected, views[1-i])
       if (s.grounded && hypot(s.vel.x, s.vel.z) > 3 && Math.random() < dt * 31) vfx.dust(s.pos, 2)
     }
     const cast = m.fighters[focusSide].attack
@@ -605,7 +605,7 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
     for (let i = 0; i < 2; i++) {
       const r = actors[i]
       if (r.bloom.age >= 0) vfx.flower(r.bloom)
-      vfx.limb(views[i], i, r.slot, r.u, r.charge, r.star, dt * 0.4, r.connected, views[1-i])
+      vfx.limb(views[i], i, r.move, r.u, r.charge, r.star, dt * 0.4, r.connected, views[1-i])
     }
     return quiet ? 0.4 : t < 1.45 ? (1.23 - 0.86 * approach) / 1.45 : t < 2.4 ? 0 : 0.34
   }
