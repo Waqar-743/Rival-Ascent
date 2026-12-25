@@ -781,16 +781,6 @@
 .ra .match .pauseBtn:focus {
   outline: 2px solid var(--lime);
 }
-.ra .moves > div:last-child:after {
-  content: 'Signature';
-  font-size: 0.67em;
-  order: -1;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-.ra .moves > div:last-child {
-  white-space: nowrap;
-}
 .ra .combo,
 .ra .call {
   pointer-events: none;
@@ -935,35 +925,37 @@
     padding-block: 0.08em;
   }
 }
+.ra .moves { display:grid; grid-template-columns:1fr 1fr; gap:0 1.1em }
+.ra .moves > div { font-size:.84em; white-space:nowrap; min-width:0 }
+.ra .moves kbd { font-size:.9em; padding-inline:.34em }
 .ra .faces {
   display:grid;
-  grid-template-columns:repeat(3,minmax(0,1fr));
+  grid-template-columns:repeat(var(--cols,6),minmax(0,1fr));
   width:100%;
   max-width:none;
-  gap:.28em;
+  gap:.3em;
 }
 .ra .faces button {
-  display:flex;
+  display:block;
+  position:relative;
   width:100%;
-  padding:.14em;
-  gap:.36em;
+  padding:.16em;
   font-size:.89em;
   text-transform:uppercase;
 }
-.ra .faces .face { width: min(43%, 6.2vh); margin:0; flex:none }
+.ra .faces .face { width:100%; margin:0 }
+.ra .faces span { position:absolute; inset:auto .16em .16em; padding:.1em 0 .14em; background:linear-gradient(#0f1016d0,#0f1016); color:#fff; font-size:.72em; line-height:1.1; text-align:center }
+.ra .faces button:is(.selected,:hover) span { background:var(--lime); color:var(--ink) }
 .ra .face.newcomer { background-image:var(--challengers); background-size:200% 200% }
 .ra .tactic { font-size:.88em; margin:0; min-height:2.6em; text-transform:none }
 .ra :is(.fighter,.rival) article { gap:.39em }
 @media (max-height:590px) and (orientation:landscape) {
   .ra :is(.fighter,.rival) article { gap:.23em; width:max(45vw,320px) }
-  .ra .faces .face { width:7.5vh }
-  .ra .faces button { font-size:.94em }
   .ra :is(.fighter,.rival) h1 { font-size:1.62em }
   .ra :is(.fighter,.rival) section { gap:.12em }
   .ra :is(.fighter,.rival) .action { font-size:1.12em }
 }
 @media (orientation:portrait) {
-  .ra .faces .face { width:10.7vw }
   .ra :is(.fighter,.rival) article { gap:.28em; padding-bottom:max(1.8vh,env(safe-area-inset-bottom)) }
   .ra :is(.fighter,.rival) section { gap:.38em }
   .ra :is(.fighter,.rival) ~ address { display:none }

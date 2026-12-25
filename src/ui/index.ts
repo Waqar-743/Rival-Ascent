@@ -1,4 +1,4 @@
-﻿import type { UI, UIHost, Screen, ResultInfo, Settings, FighterId, Difficulty } from '../contract'
+﻿import type { UI, UIHost, Screen, ResultInfo, Settings, FighterId, Difficulty, MoveKey } from '../contract'
 import { ARENA_ORDER, ARENAS, FIGHTERS, FIGHTER_ORDER, ladderRivals, DIFFICULTIES } from '../data'
 import { loadObjectURL } from '../assets'
 import challengers from './challengers.webp?url'
@@ -26,14 +26,25 @@ const keys = [
   ['Jump', 'Q', 'I', 'LT', '6'],
   ['Pause', 'Esc / P', 'Esc / P', 'Start', 'Esc / P'],
 ]
+/** What the move list shows: the move, its button and how to press it. */
+const techniques: [MoveKey, 'punch' | 'kick' | 'low' | 'special', string][] = [
+  ['punch', 'punch', ''],
+  ['heavy', 'punch', '×3'],
+  ['kick', 'kick', ''],
+  ['star', 'kick', 'hold'],
+  ['dash', 'punch', 'run'],
+  ['air', 'kick', 'jump'],
+  ['low', 'low', ''],
+  ['special', 'special', ''],
+]
 /** The help page for thumbs. */
 const thumbs = [
-  ['punch', 'Quick strike. Three in a row end in a finisher.'],
+  ['punch', 'Quick strike. Three in a row end in a finisher. While running: a flying strike.'],
   ['kick', 'Tap to kick. Hold, then let go in the green for a Star Strike.'],
   ['low', 'Your own technique, different for every fighter.'],
   ['guard', 'Hold to block. Tap just before a hit to parry.'],
   ['dodge', 'Slip out of the way.'],
-  ['jump', 'Over sweeps and low kicks.'],
+  ['jump', 'Over sweeps. Kick or punch in the air for a jumping attack.'],
   ['special', 'Glows when your energy is full.'],
 ]
 const options: Record<keyof Settings, string> = {
@@ -105,13 +116,14 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
   function moves(id: FighterId, p2 = false) {
     const f = FIGHTERS[id],
       k = pad ? 3 : p2 ? 4 : choice.mode === 'versus' || s.scheme === 'wasd' ? 2 : 1
-    return `<div class="moves">${[f.moves.punch, f.moves.heavy, f.moves.kick, f.moves.low, f.moves.special]
-      .map((m, i) => {
-        const slot = i === 1 ? 'punch' : m.slot
+    return `<div class="moves">${techniques
+      .map(([move, button, how]) => {
+        const { name } = f.moves[move],
+          key = keys[{ punch: 2, kick: 3, low: 4, special: 5 }[button]][k]
         // fingers see the round button itself, everybody else the key
         return touchScreen && !pad
-          ? `<div><i class="act ${slot}">${icon(slot)}</i>${m.name}${i === 1 ? ' <em>3 in a row</em>' : ''}</div>`
-          : `<div>${icon(slot)} ${m.name}<kbd>${keys[[2, 2, 3, 4, 5][i]][k]}${i === 1 ? ' ×3' : ''}</kbd></div>`
+          ? `<div><i class="act ${button}">${icon(button)}</i>${name}${how ? ` <em>${how}</em>` : ''}</div>`
+          : `<div>${icon(button)} ${name}<kbd>${how === '×3' ? key + ' ×3' : how ? how + ' ' + key : key}</kbd></div>`
       })
       .join('')}</div>`
   }
@@ -122,7 +134,7 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
     const title = second ? (choice.mode === 'versus' ? 'Player two' : 'Choose rival') : 'Choose fighter'
     return (
       head(title, labels[modes.indexOf(choice.mode)] + ' / 0' + (second ? 2 : 1)) +
-      `<div class="faces">${FIGHTER_ORDER.map((x) => button(x, face(x) + `<span>${FIGHTERS[x].name}</span>`, x === id ? 'selected' : '')).join('')}</div>
+      `<div class="faces" style="--cols:${Math.ceil(FIGHTER_ORDER.length / 2)}">${FIGHTER_ORDER.map((x) => button(x, face(x) + `<span>${FIGHTERS[x].name}</span>`, x === id ? 'selected' : '')).join('')}</div>
  <section style="--tone:${f.color}"><h2>${f.name} <em>${f.style}</em></h2>
  <div class="stats">${Object.entries(f.stats)
    .map(
@@ -214,7 +226,7 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
         return (
           head('How to play', 'Controls') +
           `<table><thead><tr><th>Action</th><th>${icon('keys')} Arrows</th><th>WASD</th><th>${icon('pad')} Pad</th><th>P2 Num</th></tr></thead><tbody>${keys.map((r) => '<tr>' + r.map((x) => '<td>' + x + '</td>').join('') + '</tr>').join('')}</tbody></table>
- <p>Hold kick and release in green for a Star Strike. Chain three punches for a finisher. Special needs full energy.</p><p>Hold sprint to run, tap to dodge. Guard just before impact to parry. In two players, P1 uses WASD and P2 uses arrows and the number pad.</p><p>Mouse only: click the keys and drag the round stick. Turn on Keep moving to walk while you attack.</p>`
+ <p>Hold kick and release in green for a Star Strike. Chain three punches for a finisher. Special needs full energy.</p><p>Attack while running for a flying strike, or in the air for a jumping kick.</p><p>Hold sprint to run, tap to dodge. Guard just before impact to parry. In two players, P1 uses WASD and P2 uses arrows and the number pad.</p><p>Mouse only: click the keys and drag the round stick. Turn on Keep moving to walk while you attack.</p>`
         )
       case 'moves':
         return (
