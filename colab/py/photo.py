@@ -77,7 +77,7 @@ def grain(q):
     for k in range(8):
         e = np.array([k & 1, k >> 1 & 1, k >> 2 & 1]); h = np.sin((c + e) @ np.array([127.1, 311.7, 74.7])) * 43758.5453; o = o + (h - np.floor(h)) * np.where(e, t, 1 - t).prod(1)
     return (o - .5) * 2.4
-def fix(ops, p, n, out, orm=None, raw=None):
+def fix(ops, p, n, out, orm=None, raw=None, bumps=None):
     """Small repairs read off the pictures. Every rule has a box (model units), an optional facing and colour test.
     With "raw" the colour test looks at the model before the photograph went on: hair and skin are further apart there."""
     for o in ops:
@@ -116,6 +116,8 @@ def fix(ops, p, n, out, orm=None, raw=None):
         out[s] = out[s] * (1 - k[s, None]) + new * k[s, None]
         if orm is not None and 'rough' in o: orm[s, 1] = orm[s, 1] * (1 - k[s]) + o['rough'] * k[s]
         if orm is not None and 'metal' in o: orm[s, 2] = orm[s, 2] * (1 - k[s]) + o['metal'] * k[s]
+        if bumps is not None and 'bump' in o: # hair with strands pointing everywhere is laid down
+            t = (bumps[s, :2] * 2 - 1) * (1 - k[s, None] * (1 - o['bump'])); bumps[s] = np.concatenate([t, np.sqrt(np.maximum(1 - (t * t).sum(1, keepdims=True), .01))], 1) * .5 + .5
         say('   fixed', int(s.sum()), 'texels', {a: b for a, b in o.items() if a in ('box', 'to')})
     return out
 def match(m, photo, x0, y0, k, blur, dbg=None, it=2, face=None):
@@ -171,9 +173,10 @@ def dress(i, src, photos, fit=None):
     even = lambda F, P, g, C, sig: evened(m2, F, P, g, C, p, sig)
     C = even(F, P, g, C, .035 * k); C2 = even(F2, P2, g2, C2, .035 * kk); w = np.where(m['orm'][rc][:, 1] < .22, w * .35, w); w2 = np.where(m['orm'][rc][:, 1] < .22, w2 * .35, w2)
     ow = np.maximum(w, w2); best2 = np.where((w2 > w)[:, None], C2, C); high = step(neck - .02, neck + .02, p[:, 1]); graded = recolour(base, best2, ow, high, graded); say('  families', f'{np.abs(graded[ow > .6] - best2[ow > .6]).mean():.3f}'); out = graded * (1 - w[:, None]) + C * w[:, None]; out = out * (1 - w2[:, None]) + C2 * w2[:, None]
-    ops = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixes.json'))).get(name, []); o3 = m['orm'][rc].copy(); out = fix(ops, p, n, np.clip(out, 0, 1).astype(np.float32), o3, base); l = lin(out); y1 = l @ np.array([.2126, .7152, .0722]); out = gam(l * np.where(y1 > .6, (.6 + .22 * (1 - np.exp(-(y1 - .6) / .22))) / np.maximum(y1, 1e-5), 1)[:, None])
+    ops = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixes.json'))).get(name, []); o3 = m['orm'][rc].copy(); b3 = m['normal'][rc].copy(); out = fix(ops, p, n, np.clip(out, 0, 1).astype(np.float32), o3, base, b3); l = lin(out); y1 = l @ np.array([.2126, .7152, .0722]); out = gam(l * np.where(y1 > .6, (.6 + .22 * (1 - np.exp(-(y1 - .6) / .22))) / np.maximum(y1, 1e-5), 1)[:, None])
     from cpu3d import pull_push
-    if ops and np.abs(o3 - m['orm'][rc]).max() > 0: im = np.zeros((T, T, 3), np.float32); im[rc] = o3; mk = np.zeros((T, T), bool); mk[rc] = True; m['orm'] = pull_push(im, mk); png(m['orm']).save(f'{src}/{i}_orm2.png')
+    for k, q in (('orm', o3), ('normal', b3)):
+        if ops and np.abs(q - m[k][rc]).max() > 0: im = np.zeros((T, T, 3), np.float32); im[rc] = q; mk = np.zeros((T, T), bool); mk[rc] = True; m[k] = pull_push(im, mk); png(m[k]).save(f'{src}/{i}_{k}2.png')
     img = np.zeros((T, T, 3), np.float32); img[rc] = out; mk = np.zeros((T, T), bool); mk[rc] = True; m['albedo'] = pull_push(img, mk); png(m['albedo']).save(f'{src}/{i}_photo.png'); from cpu3d import sheet; sheet(m, f'{src}/{i}_look.jpg'); say(i, 'photo done')
 def evened(m, F, P, g, C, p, sig):
     A = F.paint(m['albedo']); L = lambda c: lin(c) @ np.array([.2126, .7152, .0722]); a = L(A); b = L(np.clip(warp(P, g), 0, 1)); w = cv2.GaussianBlur(F.mask.astype(np.float32), (0, 0), sig) + 1e-4; q = (cv2.GaussianBlur((a * F.mask).astype(np.float32), (0, 0), sig) / w + .004) / (cv2.GaussianBlur((b * F.mask).astype(np.float32), (0, 0), sig) / w + .004); q = np.clip(q, .7, 1.45) ** .75; x, y = F.at(p); r = tile(q, x, y); hi = tile(a, x, y) * 1.9 + .06; l = lin(C) * r[:, None]; y1 = l @ np.array([.2126, .7152, .0722]); k = np.where(y1 > hi, (hi + (y1 - hi) * .25) / np.maximum(y1, 1e-5), 1); return gam(l * k[:, None])
