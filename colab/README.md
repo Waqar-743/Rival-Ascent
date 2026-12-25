@@ -33,6 +33,7 @@ a few minutes with one (**Runtime → Change runtime type → T4**).
 | Bodies | `py/cpu3d.py` | Turns the TRELLIS.2 data in `data/latents` into light models with baked detail |
 | Skin and clothes | `py/photo.py`, `fighters/glow.mjs` | Puts the photographs on the models, and glowing cracks on Basalt |
 | Skeleton | `fighters/rig.mjs` | Adds the skeleton and the fight moves |
+| Techniques | `motion/bake.mjs` | Cuts punches and kicks out of motion recordings, once for all bodies. Needs only Node: `node colab/motion/bake.mjs` |
 | Portraits | `py/heads.py` | Cuts out the heads for the menus |
 
 The pictures of fire, smoke, water, lightning and the other special-move effects were computed once with `py/fx.py`.

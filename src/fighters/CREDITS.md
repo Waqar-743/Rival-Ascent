@@ -11,7 +11,17 @@
 
 ## Moves
 
-The skeletons, fight moves and foot placement are original work for this game. The clips are in `colab/data/clips`.
+The punches and kicks are cut from recordings of real martial artists, then retargeted and edited for these bodies:
+
+- Karate motion: Szczęsna, Błaszczyszyn & Pawlyta, Scientific Data 8:13 (2021),
+  [recordings](https://doi.org/10.6084/m9.figshare.c.4981073), CC0.
+- Motion capture: Open Motion Project by ACCAD / The Ohio State University,
+  [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) (retargeted and edited).
+- Some of the data used in this project was obtained from [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu). The database was created
+  with funding from NSF EIA-0196217. BVH conversion by B. Hahne (cgspeed).
+
+The skeletons, stances, throws, most special moves, both leg sweeps and the foot placement are original work for this game. The
+clips are in `colab/data/clips`, the scripts that cut and convert the recordings in `colab/motion`.
 
 ## The four challengers
 
