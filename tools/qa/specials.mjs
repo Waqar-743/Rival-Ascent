@@ -2,7 +2,7 @@
 import { chromium } from 'playwright-core'
 import sharp from 'sharp'
 import { mkdirSync } from 'node:fs'
-const [url, out, ids = 'ember,tide,nova,basalt,kite,rime,brass,pollen,dusk'] = process.argv.slice(2)
+const [url, out, ids = 'ember,tide,nova,basalt,kite,rime,brass,pollen,dusk,veil,flare,slate'] = process.argv.slice(2)
 mkdirSync(out, { recursive: true })
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] })
 const p = await b.newPage({ viewport: { width: 1280, height: 720 } })
@@ -21,15 +21,15 @@ async function film(id) {
 const filmOnly = process.argv[5] === 'film'
 for (const id of ids.split(',')) {
   await p.evaluate((id) => __game.begin({ mode: 'versus', difficulty: 0, player: id, rival: id === 'ember' ? 'nova' : 'ember', arena: 'bluff' }), id)
-  await p.waitForFunction(() => __game.flow === 'walkout', null, { timeout: 30000 })
+  await p.waitForFunction(() => __game.flow === 'walkout', null, { timeout: 120000 })
   await p.evaluate(() => { window.requestAnimationFrame = () => 0; __game.director.skip() })
   await p.evaluate(() => { for (let i = 0; i < 40 && __game.match?.phase !== 'fight'; i++) __game.advance(0.25) })
   const shots = []
   const grab = async (col, row, label) => { const d = await p.evaluate(() => { __game.stage.render(0); return __game.stage.renderer.domElement.toDataURL('image/jpeg', 0.9).split(',')[1] }); shots.push({ input: await sharp(Buffer.from(d, 'base64')).resize(W, H).toBuffer(), left: col * W, top: row * H }) }
-  await p.evaluate((id) => { const [a, r] = __game.match.fighters; a.energy = 100; const gap = id === 'rime' || id === 'dusk' ? 2.7 : 1.3; a.pos.x = -gap / 2; r.pos.x = gap / 2; a.pos.z = r.pos.z = 0; __game.advance(0.6) }, id)
+  await p.evaluate((id) => { const [a, r] = __game.match.fighters; a.energy = 100; const gap = { rime: 2.7, dusk: 2.7, veil: 1.9, flare: 2.1 }[id] ?? 1.3; a.pos.x = -gap / 2; r.pos.x = gap / 2; a.pos.z = r.pos.z = 0; __game.advance(0.6) }, id)
   await p.keyboard.down('KeyU'); await p.evaluate(() => __game.advance(0.017)); await p.keyboard.up('KeyU')
   if (filmOnly) { await film(id); console.log(id); continue }
-  const marks = [0.16, 0.36, 0.52, 0.68, 0.84]
+  const marks = { veil: [0.16, 0.3, 0.4, 0.5, 0.64, 0.73, 0.8], flare: [0.15, 0.31, 0.45, 0.58, 0.66, 0.71, 0.74, 0.82], slate: [0.12, 0.35, 0.54, 0.66, 0.78, 0.85] }[id] ?? [0.16, 0.36, 0.52, 0.68, 0.84]
   for (let i = 0; i < marks.length; i++) {
     const u = await p.evaluate((u) => { const a = __game.match.fighters[0]; for (let i = 0; i < 400 && a.attack && a.attack.u < u; i++) __game.advance(0.017); return a.attack?.u }, marks[i])
     await grab(0, i)

@@ -130,7 +130,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     for (const [half, i] of [['first', 0], ['last', 1]]) for (const [name, want] of [['punch', 'punch'], ['kick', 'kick'], ['special', 'special']]) { await calm(i); await p.run(`__seen[${i}].clear()`); await p.hold(`.duo .touch:${half}-child .${name}`, 150); ok(`player ${i + 1} ${name}`, await p.until(`__seen[${i}].has("${want}")`, 20), await p.run(`[...__seen[${i}]].join()`)) }
   })
   await step('every fighter and arena', async () => {
-    for (const [player, rival, arena] of [['ember', 'tide', 'shrine'], ['tide', 'nova', 'fuji'], ['basalt', 'kite', 'cinder'], ['rime', 'dusk', 'floe'], ['brass', 'pollen', 'relay'], ['pollen', 'ember', 'harvest'], ['dusk', 'basalt', 'spire']]) {
+    for (const [player, rival, arena] of [['ember', 'tide', 'shrine'], ['tide', 'nova', 'fuji'], ['basalt', 'kite', 'cinder'], ['rime', 'dusk', 'floe'], ['brass', 'pollen', 'relay'], ['pollen', 'ember', 'harvest'], ['dusk', 'basalt', 'spire'], ['veil', 'slate', 'bluff'], ['flare', 'veil', 'falls']]) {
       await p.run(`__game.begin({ mode: "single", player: "${player}", rival: "${rival}", arena: "${arena}", difficulty: 1 })`); const v = await fight(); if (soft) await quick(p); await p.run('window.__calm = true;' + spy)
       await calm(0); await p.run('__seen[0].clear()'); await p.hold('.touch .special', 150); ok(`${player} in ${arena}, special`, v && await p.until('__seen[0].has("special")', 30)); await sleep(700); await shot(`${player}-${arena}`)
     }

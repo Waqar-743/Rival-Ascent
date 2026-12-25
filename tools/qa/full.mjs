@@ -11,7 +11,7 @@ let errors = 0
 p.on('pageerror', (e) => { errors++; console.log('ERR', e.message) })
 p.on('console', (m) => m.type() === 'error' && (errors++, console.log('CONSOLE', m.text().slice(0, 200))))
 await p.goto(url + '#test'); await p.waitForFunction(() => window.__game?.flow === 'title', null, { timeout: 300000 }); await quick(p); await p.keyboard.press('Enter')
-const all = [['rime', 'brass', 'harvest'], ['brass', 'dusk', 'relay'], ['pollen', 'rime', 'spire'], ['dusk', 'pollen', 'floe'], ['ember', 'rime', 'shrine'], ['tide', 'brass', 'fuji'], ['nova', 'pollen', 'falls'], ['basalt', 'dusk', 'bluff'], ['kite', 'kite', 'cinder']]
+const all = [['rime', 'brass', 'harvest'], ['brass', 'dusk', 'relay'], ['pollen', 'rime', 'spire'], ['dusk', 'pollen', 'floe'], ['ember', 'rime', 'shrine'], ['tide', 'brass', 'fuji'], ['nova', 'pollen', 'falls'], ['basalt', 'dusk', 'bluff'], ['kite', 'kite', 'cinder'], ['veil', 'slate', 'shrine'], ['flare', 'flare', 'bluff'], ['slate', 'veil', 'fuji']]
 const only = process.argv[4]?.split(',')
 const cards = only ? all.filter((q) => only.includes(q[0])) : all
 for (const [player, rival, arena] of cards) {

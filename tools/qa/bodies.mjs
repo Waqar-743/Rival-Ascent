@@ -2,7 +2,7 @@
 import { chromium } from 'playwright-core'
 import sharp from 'sharp'
 import { mkdirSync } from 'node:fs'
-const [url, out, ids = 'ember,tide,nova,basalt,kite,rime,brass,pollen,dusk', arena = 'shrine', only = ''] = process.argv.slice(2)
+const [url, out, ids = 'ember,tide,nova,basalt,kite,rime,brass,pollen,dusk,veil,flare,slate', arena = 'shrine', only = ''] = process.argv.slice(2)
 mkdirSync(out, { recursive: true })
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio'] })
 const p = await b.newPage({ viewport: { width: 1280, height: 720 } })

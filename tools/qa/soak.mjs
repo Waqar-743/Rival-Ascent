@@ -8,9 +8,10 @@ p.on('crash', () => { console.log('CRASH'); process.exit(1) })
 p.on('pageerror', (e) => { bad++; console.log('ERR', e.message) })
 await p.goto(url + '#test'); await p.waitForFunction(() => window.__game?.flow === 'title', null, { timeout: 300000 }); await quick(p); await p.keyboard.press('Enter')
 const cdp = await p.context().newCDPSession(p), start = []
-const ids = ['ember', 'tide', 'nova', 'basalt', 'kite', 'rime', 'brass', 'pollen', 'dusk'], arenas = ['shrine', 'fuji', 'falls', 'bluff', 'cinder', 'relay', 'spire', 'floe', 'harvest']
-for (let i = 0; i < rounds * 9; i++) {
-  const [player, rival, arena] = [ids[i % 9], ids[(i + 1 + (i / 9 | 0)) % 9], arenas[(i * 4) % 9]]
+const ids = ['ember', 'tide', 'nova', 'basalt', 'kite', 'rime', 'brass', 'pollen', 'dusk', 'veil', 'flare', 'slate'], arenas = ['shrine', 'fuji', 'falls', 'bluff', 'cinder', 'relay', 'spire', 'floe', 'harvest']
+const n = ids.length
+for (let i = 0; i < rounds * n; i++) {
+  const [player, rival, arena] = [ids[i % n], ids[(i + 1 + (i / n | 0)) % n], arenas[(i * 4) % 9]]
   await p.evaluate((c) => void __game.begin({ mode: 'versus', difficulty: 0, ...c }), { player, rival, arena })
   await p.waitForFunction(() => __game.flow === 'walkout', null, { timeout: 300000 }); await p.evaluate(() => __game.director.skip())
   await p.waitForFunction(() => __game.match?.phase === 'fight', null, { timeout: 60000 })
@@ -18,7 +19,7 @@ for (let i = 0; i < rounds * 9; i++) {
   await p.keyboard.press('KeyU', { delay: 60 }); await p.waitForTimeout(1500)
   await cdp.send('HeapProfiler.collectGarbage')
   const h = await cdp.send('Runtime.getHeapUsage'), m = await p.evaluate(() => ({ used: window.__used, ...__game.stage.renderer.info.memory, programs: __game.stage.renderer.info.programs.length })), mb = Math.round((h.usedSize + (h.backingStorageSize ?? 0)) / 1e6)
-  if (i < 9) start.push(mb)
+  if (i < n) start.push(mb)
   if (!m.used) bad++
   console.log(`${Math.round((Date.now() - t0) / 1000)} s  ${i + 1}  ${player} against ${rival} in ${arena}: special ${m.used ? 'works' : 'MISSING'}, ${mb} MB, ${m.textures} textures, ${m.geometries} shapes, ${m.programs} programs`)
 }
