@@ -103,6 +103,7 @@ def fix(ops, p, n, out, orm=None, raw=None, bumps=None):
             t = cKDTree(p[s][::3]); dd, _ = t.query(p, distance_upper_bound=o['grow'], workers=2); k = np.maximum(k, (dd < o['grow']) * np.clip(q, 0, 1)); s = k > .02
         if not s.any(): say('   nothing to fix', o); continue
         if o.get('surface'): new = out[s] # only how it shines changes
+        elif 'even' in o: new = evenly(p[s], n[s], L[s], o['even'], o.get('keep', .3), o.get('calm', 1)) # one skin tone: shadows the generator painted under the arms go
         elif 'to' in o: # new colour, folds kept
             t = lab(np.float32(o['to'])[None] / 255)[0]; z = L[s]; m = o.get('mid', z[:, 0].mean()); new = np.stack([lab(out[s])[:, 0] if o.get('tint') else t[0] + (z[:, 0] - m) * o.get('keep', .6), np.full(s.sum(), t[1]), np.full(s.sum(), t[2])], 1)
             if o.get('grain'): new[:, 0] += o['grain'][0] * grain(p[s] / o['grain'][1])
@@ -116,10 +117,22 @@ def fix(ops, p, n, out, orm=None, raw=None, bumps=None):
         out[s] = out[s] * (1 - k[s, None]) + new * k[s, None]
         if orm is not None and 'rough' in o: orm[s, 1] = orm[s, 1] * (1 - k[s]) + o['rough'] * k[s]
         if orm is not None and 'metal' in o: orm[s, 2] = orm[s, 2] * (1 - k[s]) + o['metal'] * k[s]
+        if orm is not None and 'open' in o: orm[s, 0] += (1 - orm[s, 0]) * o['open'] * k[s] # shade that is only there while the arms hang
         if bumps is not None and 'bump' in o: # hair with strands pointing everywhere is laid down
             t = (bumps[s, :2] * 2 - 1) * (1 - k[s, None] * (1 - o['bump'])); bumps[s] = np.concatenate([t, np.sqrt(np.maximum(1 - (t * t).sum(1, keepdims=True), .01))], 1) * .5 + .5
         say('   fixed', int(s.sum()), 'texels', {a: b for a, b in o.items() if a in ('box', 'to')})
     return out
+TONE = {}
+def evenly(p, n, L, sigma, keep, calm):
+    """Takes the slow changes out of a colour, on the surface of the body, and leaves pores, veins and folds."""
+    from scipy.spatial import cKDTree
+    a = np.random.default_rng(2).permutation(len(p))[:40000]; t = cKDTree(p[a]); low = np.empty((len(a), 3), np.float32)
+    for q in range(0, len(a), 2000):
+        d, j = t.query(p[a[q:q + 2000]], k=600, distance_upper_bound=sigma * 2.4, workers=2); g = j < len(a); j = np.where(g, j, 0); w = np.exp(-.5 * (np.where(g, d, 9) / sigma) ** 2) * np.maximum((n[a][j] * n[a[q:q + 2000]][:, None]).sum(-1), 0) + 1e-9 * g; low[q:q + 2000] = (L[a][j] * w[..., None]).sum(1) / w.sum(1)[:, None]
+    front = n[a][:, 2] > .55; TONE['skin'] = aim = np.median(L[a][front], 0) if front.mean() > .1 else TONE['skin']; say('   skin tone', aim.round(1)); out = np.empty_like(L) # hidden skin takes the tone of the chest before it
+    for q in range(0, len(p), 100000):
+        d, j = t.query(p[q:q + 100000], k=10, workers=2); w = np.maximum((n[a][j] * n[q:q + 100000][:, None]).sum(-1), .02) / (d + .001) ** 2; l = (low[j] * w[..., None]).sum(1) / w.sum(1)[:, None]; out[q:q + 100000] = aim + (l - aim) * keep + (L[q:q + 100000] - l) * calm
+    return rgb(out)
 def match(m, photo, x0, y0, k, blur, dbg=None, it=2, face=None):
     """Photograph seen from the model's front view, plus how far to trust it."""
     H, W = photo.shape[:2]; F = Front(m, x0, y0, k, W, H); pm = subject(photo); sh = .80 + .16 * F.N[:, 1] + .14 * np.maximum(F.N[:, 2], 0) - .06 * np.abs(F.N[:, 0]); A = gam(lin(F.paint(m['albedo'])) ); A[F.rc] = gam(lin(A[F.rc]) * sh[:, None]); f = np.zeros((H, W, 2), np.float32)

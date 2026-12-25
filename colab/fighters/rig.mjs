@@ -160,13 +160,26 @@ export function rig(id, mesh, clips) {
   // ---------------------------------------------------------------- weights per vertex
   const bones = clips.bones.map((b) => ({ ...b, name: b.name })); for (const n of ['Arm', 'Fore', 'Thigh', 'Shin']) for (const g of side) bones.push({ name: 'Roll' + n + g, parent: n + g })
   for (const [k, c] of Object.entries(fit.cloth ?? {})) if (!old[k]) bones.push({ name: k, parent: c.parent })
-  const index = Object.fromEntries(bones.map((b, i) => [b.name, i])), B = lines.length, JO = new Uint16Array(N * 4), WE = new Float32Array(N * 4), acc = new Float64Array(bones.length), hue = new Float32Array(N * 3)
+  const index = Object.fromEntries(bones.map((b, i) => [b.name, i])), B = lines.length, JO = new Uint16Array(N * 4), WE = new Float32Array(N * 4), acc = new Float64Array(bones.length), hue = new Float32Array(N * 3), full = new Float32Array(N * bones.length)
   for (const b of bones) if (!rest[b.name]) { const p = b.name.startsWith('Roll') ? b.parent : null; if (p) { rest[b.name] = rest[p]; J[b.name] = J[p]; R[b.name] = R[p] } else { const q = b.parent && rest[b.parent] ? b.parent : null; rest[b.name] = q ? add(rest[q], sub(b.world, old[q].world)) : b.world; J[b.name] = rest[b.name]; R[b.name] = I } }
   const tint = (i) => { const h = i * .618034 % 1 * 6; return [0, 2, 4].map((k) => Math.max(.12, Math.min(1, Math.abs(((h + k) % 6) - 3) - 1))) }
   for (let i = 0; i < N; i++) {
     const p = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]], g = p.map((v, k) => (v - V.o[k]) / CELL - .5), c = g.map(Math.floor), t = g.map((v, k) => v - c[k]); acc.fill(0); let sum = 0
     for (let k = 0; k < 8; k++) { const j = V.id[V.at(c[0] + (k & 1), c[1] + (k >> 1 & 1), c[2] + (k >> 2))]; if (!(j >= 0) || own[j] < 0) continue; const w = (k & 1 ? t[0] : 1 - t[0]) * (k & 2 ? t[1] : 1 - t[1]) * (k & 4 ? t[2] : 1 - t[2]) + 1e-5; sum += w; for (let b = 0; b < B; b++) acc[index[lines[b].bone]] += w * W[j * B + b] }
     if (!sum) { let j = -1; for (const reach of [8, 18, 40]) if (j < 0) j = seat(V, p, reach, own); if (j >= 0) for (let b = 0; b < B; b++) acc[index[lines[b].bone]] += W[j * B + b]; else acc[index.Hips] = 1 }
+    for (const q of side) { // below the arm the skin belongs to the ribs, or a raised arm pulls it out like a sail
+      const own = [index['Arm' + q], index['Fore' + q]], trunk = ['Chest', 'Spine', 'Hips', 'Head'].map((n) => index[n]), a = own.reduce((s, b) => s + acc[b], 0), t = trunk.reduce((s, b) => s + acc[b], 0); if (!a || !t) continue
+      const A = J['shoulder' + q], u = unit(sub(J['elbow' + q], A)), up = unit(sub([0, 1, 0], u.map((v) => v * u[1]))), d = dot(sub(p, A), up), x = Math.max(0, Math.min(1, (.012 - d) / .05)), pit = (fit.pit ?? .2) * x * x * (3 - 2 * x), share = a / (a + t), now = Math.max(0, (share - pit) / (1 - pit))
+      for (const b of own) acc[b] *= now / share; for (const b of trunk) acc[b] *= (1 - now) / (1 - share)
+    }
+    let all = 0; for (const w of acc) all += w; for (let b = 0; b < acc.length; b++) full[i * acc.length + b] = acc[b] / all
+  }
+  for (const q of side) { // around the armpit the change from arm to ribs is spread over the skin, not over one row of triangles
+    const A = J['shoulder' + q], u = sub(J['elbow' + q], A), up = unit(sub([0, 1, 0], unit(u).map((v) => v * unit(u)[1]))), m = add(add(A, u, .3), up, -.05)
+    soften(full, bones.length, P, mesh.f, (p) => { const x = Math.max(0, Math.min(1, (.1 - len(sub(p, m))) / .045)); return x * x * (3 - 2 * x) }, 24)
+  }
+  for (let i = 0; i < N; i++) {
+    const p = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]; acc.set(full.subarray(i * bones.length, (i + 1) * bones.length))
     for (const n of ['Arm', 'Fore', 'Thigh', 'Shin']) for (const q of side) { // twist travels along the limb
       const a = index[n + q], w = acc[a]; if (!w) continue
       const A = J[n + q], Z = J[{ Arm: 'elbow', Fore: 'wrist', Thigh: 'knee', Shin: 'ankle' }[n] + q], d = sub(Z, A), u = Math.max(0, Math.min(1, (dot(sub(p, A), d) / dot(d, d) - .1) / .8)); acc[index['Roll' + n + q]] = w * u; acc[a] = w * (1 - u)
@@ -185,6 +198,20 @@ export function rig(id, mesh, clips) {
   const sole = (J.ankle1[1] + J['ankle-1'][1]) / 2, leg = (reach(1, 'Thigh', 'Shin', 'Foot') + reach(-1, 'Thigh', 'Shin', 'Foot')) / 2, k = (leg + sole) / (was + clips.sole)
   const extras = { sole, k, lift: -k * (old.Hips.world[1] - old.Thigh1.world[1]) + (rest.Hips[1] - rest.Thigh1[1]), hinge: Object.fromEntries(Object.entries(hinge).map(([n, v]) => [n, v.map((x) => +x.toFixed(4))])), height: J.crown[1], origin: J[bones[0].name].map((x) => +x.toFixed(5)), palm: len(sub(J.tip1, J.wrist1)) * .55, hand: len(sub(J.tip1, J.wrist1)), ...(strips.length ? { strips } : {}) }
   return { P, bones, rest, J, R, JO, WE, hue, extras, V, own, lines }
+}
+
+/** Evens out blend weights along the skin where `where` says so. Corners at the same place count as one. */
+function soften(full, B, P, F, where, turns) {
+  const names = new Map(), one = new Int32Array(P.length / 3), near = new Map()
+  for (let i = 0; i < one.length; i++) { const k = [0, 1, 2].map((q) => Math.round(P[i * 3 + q] * 2e4)).join(); if (!names.has(k)) names.set(k, i); one[i] = names.get(k) }
+  const k = new Float32Array(one.length); for (let i = 0; i < k.length; i++) k[i] = where([P[i * 3], P[i * 3 + 1], P[i * 3 + 2]])
+  for (let t = 0; t < F.length; t += 3) for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) { const i = one[F[t + a]], j = one[F[t + b]]; if (i === j) continue; for (const [x, y] of [[i, j], [j, i]]) if (k[x] > 0) { if (!near.has(x)) near.set(x, new Set()); near.get(x).add(y) } }
+  for (let n = 0; n < turns; n++) {
+    const next = new Map()
+    for (const [i, l] of near) { const w = new Float32Array(B); for (const j of l) for (let b = 0; b < B; b++) w[b] += full[j * B + b] / l.size; next.set(i, w) }
+    for (const [i, w] of next) for (let b = 0; b < B; b++) full[i * B + b] += (w[b] - full[i * B + b]) * .6 * k[i]
+  }
+  for (let i = 0; i < one.length; i++) if (one[i] !== i && k[i] > 0) full.copyWithin(i * B, one[i] * B, (one[i] + 1) * B)
 }
 
 // ------------------------------------------------------------------ clips and output
