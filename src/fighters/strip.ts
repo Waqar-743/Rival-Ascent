@@ -10,7 +10,7 @@ export interface StripData {
   out: number[]
   /** how firmly it keeps its own shape, 0 = limp cloth, 1 = stiff */
   firm: number
-  /** thickness of the thighs it may rest on, 0 = never touches them */
+  /** set for cloth in front of or behind the legs: it rides on the thighs */
   thigh?: number
 }
 const a = new T.Vector3(),
@@ -18,6 +18,7 @@ const a = new T.Vector3(),
   c = new T.Vector3(),
   out = new T.Vector3()
 const home = new T.Quaternion(),
+  tilt = new T.Quaternion(),
   swing = new T.Quaternion(),
   local = new T.Quaternion()
 
@@ -31,10 +32,14 @@ export class Strip {
   private out: T.Vector3
   private body: T.Object3D
   private fresh = true
+  /** Thighs this strip lies on, with their angle towards it in the modelled pose, and how far they lift it now. */
+  private legs: { hip: T.Bone; knee: T.Bone; rest: number }[] = []
+  private lift = 0
+  private hinge: T.Vector3
   constructor(
     private data: StripData,
     byName: Record<string, T.Bone>,
-    private thighs: [T.Bone, T.Bone][],
+    thighs: [T.Bone, T.Bone][],
   ) {
     this.bones = data.bones.map((n) => byName[n])
     this.body = this.bones[0].parent!
@@ -43,17 +48,38 @@ export class Strip {
     this.spot = this.rest.map(() => new T.Vector3())
     this.was = this.rest.map(() => new T.Vector3())
     this.out = new T.Vector3(...(data.out as [number, number, number])).normalize()
+    this.hinge = new T.Vector3(0, -1, 0).cross(this.out).normalize()
+    // a strip at one side only knows the leg of that side
+    const side = this.bones[0].position.x
+    if (data.thigh)
+      for (const [hip, knee] of thighs)
+        if (Math.abs(side) < 0.06 || Math.sign(hip.position.x) === Math.sign(side)) this.legs.push({ hip, knee, rest: this.angle(knee.position) })
   }
-  /** Where the strip would be if it were a stiff part of the body. */
+  /** How far a thigh, seen from the hips, points towards the strip. */
+  private angle(thigh: T.Vector3) {
+    return Math.atan2(thigh.dot(this.out), -thigh.y)
+  }
+  /** Where the strip lies when nothing swings: as modelled, lifted by the thighs. */
   private stiff(i: number, to: T.Vector3) {
-    to.copy(this.bones[0].position)
+    to.set(0, 0, 0)
     for (let k = 0; k <= i; k++) to.add(this.rest[k])
-    return to.applyMatrix4(this.body.matrixWorld)
+    if (this.lift) to.applyQuaternion(tilt)
+    return to.add(this.bones[0].position).applyMatrix4(this.body.matrixWorld)
   }
   update(dt: number) {
     const { bones, spot, was, reach, body, data } = this,
       n = spot.length
     const root = a.copy(bones[0].position).applyMatrix4(body.matrixWorld).clone()
+    home.setFromRotationMatrix(body.matrixWorld)
+    const upright = 1 - 2 * (home.x * home.x + home.z * home.z)
+    // a body that lies down keeps its cloth close to it
+    const firm = Math.max(data.firm, data.thigh ? Math.min(0.9, (0.8 - upright) * 1.6) : 0)
+    if (this.legs.length) {
+      let most = 0
+      for (const { hip, knee, rest } of this.legs) most = Math.max(most, this.angle(point(knee, b).sub(point(hip, c)).applyQuaternion(local.copy(home).invert())) - rest)
+      this.lift += (Math.min(most, 1.9) - this.lift) * (this.fresh ? 1 : 1 - Math.exp(-dt * 38))
+      tilt.setFromAxisAngle(this.hinge, this.lift)
+    }
     if (this.fresh || spot[0].distanceToSquared(root) > 0.5) {
       for (let i = 0; i < n; i++) {
         this.stiff(i, spot[i])
@@ -61,14 +87,14 @@ export class Strip {
       }
       this.fresh = false
     }
-    home.setFromRotationMatrix(body.matrixWorld)
     out.copy(this.out).applyQuaternion(home)
+    if (this.lift) out.copy(this.out).applyQuaternion(tilt).applyQuaternion(home)
     const steps = Math.min(6, Math.max(1, Math.ceil(dt * 120))),
       h = Math.min(dt, 0.05) / steps
     if (h > 1e-5)
       for (let s = 0; s < steps; s++) {
         const keep = Math.exp(-h * 2.6),
-          pull = 1 - Math.exp(-h * 60 * data.firm)
+          pull = 1 - Math.exp(-h * 60 * firm)
         for (let i = 0; i < n; i++) {
           b.subVectors(spot[i], was[i]).multiplyScalar(keep)
           const quick = b.length() / h
@@ -80,19 +106,16 @@ export class Strip {
           // never into the body it hangs on
           const deep = c.dot(out) - 0.012 - spot[i].dot(out)
           if (deep > 0) spot[i].addScaledVector(out, deep * 0.6)
-        }
-        if (data.thigh)
-          for (const [hip, knee] of this.thighs) {
-            point(hip, a)
-            point(knee, b).sub(a)
-            const l2 = b.lengthSq()
-            for (let i = 0; i < n; i++) {
-              const t = Math.max(0, Math.min(1, c.subVectors(spot[i], a).dot(b) / l2))
-              c.addScaledVector(b, -t)
-              const d = c.length()
-              if (d < data.thigh && d > 1e-4) spot[i].addScaledVector(c, (data.thigh - d) / d)
-            }
+          // nor far from where the legs hold it
+          if (data.thigh) {
+            b.subVectors(spot[i], c)
+            const far = b.length(),
+              most = reach[i] * (0.75 - 0.6 * firm)
+            if (far > most) spot[i].copy(c).addScaledVector(b, most / far)
           }
+          // and never through the ground
+          if (spot[i].y < 0.012) spot[i].y = 0.012
+        }
         for (let k = 0; k < 3; k++)
           for (let i = 0; i < n; i++) {
             const from = i ? spot[i - 1] : root
