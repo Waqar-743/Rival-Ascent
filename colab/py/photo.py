@@ -71,8 +71,15 @@ def shape(name, N=512):
         for a in range(1, len(P) - 1, 2): p0 = pts[-1]; pts.extend((1 - t) ** 2 * p0 + 2 * t * (1 - t) * P[a] + t * t * P[a + 1])
         q = np.array([[(x * .5 + .5) * 2 * N, (.5 - y * .5) * 2 * N] for x, y in pts]); cv2.fillPoly(im, [(q * 16).astype(np.int32)], 255 if add else 0, cv2.LINE_AA, 4); add = False
     return cv2.resize(im, (N, N), interpolation=cv2.INTER_AREA).astype(np.float32) / 255
-def fix(ops, p, n, out, orm=None):
-    """Small repairs read off the pictures. Every rule has a box (model units), an optional facing and colour test."""
+def grain(q):
+    """Soft random lumps, -1..1, one per unit: stands in for close-cropped hair."""
+    c = np.floor(q); t = q - c; t = t * t * (3 - 2 * t); o = 0
+    for k in range(8):
+        e = np.array([k & 1, k >> 1 & 1, k >> 2 & 1]); h = np.sin((c + e) @ np.array([127.1, 311.7, 74.7])) * 43758.5453; o = o + (h - np.floor(h)) * np.where(e, t, 1 - t).prod(1)
+    return (o - .5) * 2.4
+def fix(ops, p, n, out, orm=None, raw=None):
+    """Small repairs read off the pictures. Every rule has a box (model units), an optional facing and colour test.
+    With "raw" the colour test looks at the model before the photograph went on: hair and skin are further apart there."""
     for o in ops:
         if 'decal' in o:
             g = o.get('dir', 1); M = shape(o['decal']); r = o['size']; u = (p[:, 0] - o['at'][0]) * g / r * .5 + .5; v = .5 - (p[:, 1] - o['at'][1]) / r * .5; k = tile(M, u * 512 - .5, v * 512 - .5) * (np.abs(u - .5) < .5) * (np.abs(v - .5) < .5) * step(.15, .4, n[:, 2] * g); s = k > .01; c = np.float32(o['to']) / 255; out[s] = out[s] * (1 - k[s, None]) + c * k[s, None]
@@ -86,7 +93,7 @@ def fix(ops, p, n, out, orm=None):
         if 'ring' in o: b = np.float32(o['ring']); k = k * (np.abs(np.hypot(p[:, 2] - b[2], p[:, 1] - b[1]) - b[3]) < b[4]) * (pa[:, 0] > b[0])
         q = k
         if 'face' in o: f = np.float32(o['face']); d = n @ f[:3] / np.linalg.norm(f[:3]); d = np.maximum(d, (n * [-1, 1, 1]) @ f[:3] / np.linalg.norm(f[:3])) if o.get('mirror') else d; k = k * step(f[3] - .12, f[3] + .12, d)
-        L = lab(out); C = np.hypot(L[:, 1], L[:, 2]); H = np.degrees(np.arctan2(L[:, 2], L[:, 1])) % 360
+        L = lab(raw if o.get('raw') else out); C = np.hypot(L[:, 1], L[:, 2]); H = np.degrees(np.arctan2(L[:, 2], L[:, 1])) % 360
         if 'hue' in o: a, b = o['hue']; h = (H - a) % 360; k = k * ((h <= (b - a) % 360) & (C > o.get('chroma', [6])[0]))
         if 'chroma' in o: a = o['chroma']; k = k * (C > a[0]) * (C < (a[1] if len(a) > 1 else 999))
         if 'light' in o: k = k * (L[:, 0] > o['light'][0]) * (L[:, 0] < o['light'][1])
@@ -95,8 +102,10 @@ def fix(ops, p, n, out, orm=None):
             from scipy.spatial import cKDTree
             t = cKDTree(p[s][::3]); dd, _ = t.query(p, distance_upper_bound=o['grow'], workers=2); k = np.maximum(k, (dd < o['grow']) * np.clip(q, 0, 1)); s = k > .02
         if not s.any(): say('   nothing to fix', o); continue
-        if 'to' in o: # new colour, folds kept
-            t = lab(np.float32(o['to'])[None] / 255)[0]; z = L[s]; m = z[:, 0].mean(); new = np.stack([t[0] + (z[:, 0] - m) * o.get('keep', .6), np.full(s.sum(), t[1]), np.full(s.sum(), t[2])], 1)
+        if o.get('surface'): new = out[s] # only how it shines changes
+        elif 'to' in o: # new colour, folds kept
+            t = lab(np.float32(o['to'])[None] / 255)[0]; z = L[s]; m = o.get('mid', z[:, 0].mean()); new = np.stack([lab(out[s])[:, 0] if o.get('tint') else t[0] + (z[:, 0] - m) * o.get('keep', .6), np.full(s.sum(), t[1]), np.full(s.sum(), t[2])], 1)
+            if o.get('grain'): new[:, 0] += o['grain'][0] * grain(p[s] / o['grain'][1])
             if o.get('hold'): new[:, 1:] += (z[:, 1:] - z[:, 1:].mean(0)) * o['hold']
             new = rgb(new)
         else: # filled in from the skin around it
@@ -162,7 +171,7 @@ def dress(i, src, photos, fit=None):
     even = lambda F, P, g, C, sig: evened(m2, F, P, g, C, p, sig)
     C = even(F, P, g, C, .035 * k); C2 = even(F2, P2, g2, C2, .035 * kk); w = np.where(m['orm'][rc][:, 1] < .22, w * .35, w); w2 = np.where(m['orm'][rc][:, 1] < .22, w2 * .35, w2)
     ow = np.maximum(w, w2); best2 = np.where((w2 > w)[:, None], C2, C); high = step(neck - .02, neck + .02, p[:, 1]); graded = recolour(base, best2, ow, high, graded); say('  families', f'{np.abs(graded[ow > .6] - best2[ow > .6]).mean():.3f}'); out = graded * (1 - w[:, None]) + C * w[:, None]; out = out * (1 - w2[:, None]) + C2 * w2[:, None]
-    ops = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixes.json'))).get(name, []); o3 = m['orm'][rc].copy(); out = fix(ops, p, n, np.clip(out, 0, 1).astype(np.float32), o3); l = lin(out); y1 = l @ np.array([.2126, .7152, .0722]); out = gam(l * np.where(y1 > .6, (.6 + .22 * (1 - np.exp(-(y1 - .6) / .22))) / np.maximum(y1, 1e-5), 1)[:, None])
+    ops = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixes.json'))).get(name, []); o3 = m['orm'][rc].copy(); out = fix(ops, p, n, np.clip(out, 0, 1).astype(np.float32), o3, base); l = lin(out); y1 = l @ np.array([.2126, .7152, .0722]); out = gam(l * np.where(y1 > .6, (.6 + .22 * (1 - np.exp(-(y1 - .6) / .22))) / np.maximum(y1, 1e-5), 1)[:, None])
     from cpu3d import pull_push
     if ops and np.abs(o3 - m['orm'][rc]).max() > 0: im = np.zeros((T, T, 3), np.float32); im[rc] = o3; mk = np.zeros((T, T), bool); mk[rc] = True; m['orm'] = pull_push(im, mk); png(m['orm']).save(f'{src}/{i}_orm2.png')
     img = np.zeros((T, T, 3), np.float32); img[rc] = out; mk = np.zeros((T, T), bool); mk[rc] = True; m['albedo'] = pull_push(img, mk); png(m['albedo']).save(f'{src}/{i}_photo.png'); from cpu3d import sheet; sheet(m, f'{src}/{i}_look.jpg'); say(i, 'photo done')
