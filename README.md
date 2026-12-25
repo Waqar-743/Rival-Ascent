@@ -6,7 +6,7 @@
 
 <p align="center">
   A fast 3D arena fighting game for Android and the browser.<br>
-  Nine fighters, nine arenas, cinematic specials. Small to download and playable without internet.
+  Twelve fighters, nine arenas, cinematic specials. Small to download and playable without internet.
 </p>
 
 <p align="center">
@@ -35,16 +35,17 @@ Or get the files from the [newest release](https://github.com/Waqar-743/Rival-As
 
 ## Features
 
-- 9 fighters, each with their own fighting style and special move
+- 12 fighters, each with their own fighting style and special move
+- Punches, kicks and flying attacks cut from recordings of real martial artists
 - 9 arenas built on real panorama photographs and scanned ground
 - Ladder, single fight, two players and training
-- Slow-motion specials with a full 360° camera, and replays
+- Slow-motion specials with a full 360° camera, and a replay after every round
 - Touch, keyboard, mouse and gamepad. Two players can share one phone, tablet or computer
 - Picture quality adjusts itself to the phone or computer
 
 ![Nova using Thunder Cyclone](docs/special.jpg)
 
-![All nine fighters and all nine arenas](docs/arenas.jpg)
+![All twelve fighters and all nine arenas](docs/arenas.jpg)
 
 ## Fighters
 
@@ -59,6 +60,9 @@ Or get the files from the [newest release](https://github.com/Waqar-743/Rival-As
 | Brass | Sumo | Bell Return |
 | Pollen | Capoeira | Late Bloom |
 | Dusk | Silat | Moon Snare |
+| Veil | Ninjutsu | Other Side |
+| Flare | Jeet Kune Do | Red Dragon |
+| Slate | Krav Maga | Marked |
 
 ## Controls
 
