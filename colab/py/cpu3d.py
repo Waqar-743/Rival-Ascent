@@ -1,4 +1,4 @@
-"""TRELLIS.2 latents -> game-ready mesh on an ordinary processor. No CUDA extensions needed.
+"""TRELLIS.2 latents -> game-ready mesh on an ordinary processor. No CUDA extensions needed; a graphics card speeds up the decoder.
 python cpu3d.py decode <latent_dir> <raw_dir> [--ids ember_42,nova_42]
 python cpu3d.py bake   <raw_dir> <out_dir>    [--ids ...] [--faces 24000] [--tex 2048] [--grid 512]"""
 import os, sys, json, time, glob, gc, argparse
@@ -6,6 +6,7 @@ import numpy as np, torch, numba as nb
 import torch.nn.functional as F
 from PIL import Image
 CK = os.environ.get('T2_WEIGHTS', '/content/weights/t2') + '/ckpts'
+DEV = 'cuda' if torch.cuda.is_available() else 'cpu'
 _t0 = time.time()
 def say(*a): print(f'[{time.time() - _t0:7.1f}s]', *a, flush=True)
 
@@ -39,7 +40,7 @@ def root_map(c, res):
 
 def conv(x, nbr, K, b):
     """Sparse 3x3x3 convolution: one matrix product per direction, only over the voxels that have a neighbour there."""
-    nbr = torch.from_numpy(nbr); out = b[None].repeat(len(nbr), 1)
+    nbr = torch.from_numpy(nbr).to(DEV); out = b[None].repeat(len(nbr), 1)
     for k in range(27):
         q = nbr[:, k]; m = torch.nonzero(q >= 0)[:, 0]
         if len(m) == len(nbr): out.addmm_(x.index_select(0, q), K[k])
@@ -51,7 +52,7 @@ class Net:
         from safetensors.torch import load_file
         j = glob.glob(f'{CK}/{name}*.json')[0]; s.cfg = json.load(open(j))['args']; s.sd = load_file(j[:-5] + '.safetensors')
         s.ch, s.nb = s.cfg['model_channels'], s.cfg['num_blocks']
-    def w(s, k): b = s.sd.get(k + '.bias'); return s.sd[k + '.weight'].float(), None if b is None else b.float()
+    def w(s, k): b = s.sd.get(k + '.bias'); return s.sd[k + '.weight'].float().to(DEV), None if b is None else b.float().to(DEV)
     def k3(s, k): w, b = s.w(k); return w.reshape(w.shape[0], 27, w.shape[-1]).permute(1, 2, 0).contiguous(), b
     def next(s, p, x, nbr, step):
         K, b = s.k3(p + '.conv'); n = s.w(p + '.norm'); a, c = s.w(p + '.mlp.0'), s.w(p + '.mlp.2'); out = torch.empty_like(x)
@@ -59,30 +60,30 @@ class Net:
             h = F.layer_norm(conv(x, nbr[i:i + step], K, b), x.shape[1:], *n, 1e-6); out[i:i + step] = F.linear(F.silu(F.linear(h, *a), inplace=True), *c).add_(x[i:i + step])
         return out
     def up(s, p, x, nbr, sub, C, last, step):
-        if sub is None: sub = (F.linear(x, *s.w(p + '.to_subdiv')) > 0).numpy()
+        if sub is None: sub = (F.linear(x, *s.w(p + '.to_subdiv')) > 0).cpu().numpy()
         pi, oc = (a.astype(np.int32) for a in np.nonzero(sub)); first = np.r_[0, np.cumsum(sub.sum(1))]; n = s.w(p + '.norm1'); xn = torch.empty_like(x)
         for i in range(0, len(x), 200_000): xn[i:i + 200_000] = F.silu(F.layer_norm(x[i:i + 200_000], x.shape[1:], *n, 1e-6), inplace=True)
-        K, b = s.k3(p + '.conv1'); h = torch.empty(len(pi), C); PI, OC = torch.from_numpy(pi).long(), torch.from_numpy(oc).long()
+        K, b = s.k3(p + '.conv1'); h = torch.empty(len(pi), C, device=DEV); PI, OC = torch.from_numpy(pi).long().to(DEV), torch.from_numpy(oc).long().to(DEV)
         for i in range(0, len(x), step):
             e = min(i + step, len(x)); a, z = int(first[i]), int(first[e]); o = conv(xn, nbr[i:e], K, b).view(-1, C); h[a:z] = o.index_select(0, (PI[a:z] - i) * 8 + OC[a:z])
         del xn, K
         for i in range(0, len(h), 400_000): h[i:i + 400_000] = F.silu(F.layer_norm(h[i:i + 400_000], (C,), eps=1e-6), inplace=True)
         tab = child_table(pi, oc, len(x)); K, b = s.k3(p + '.conv2'); flat = x.reshape(len(x) * 8, -1); r = C // flat.shape[1]; o7 = s.w('output_layer') if last else None
-        out = torch.empty(len(pi), o7[0].shape[0] if last else C); step = max(8192, 6_000_000 // C)
+        out = torch.empty(len(pi), o7[0].shape[0] if last else C, device=DEV); step = max(8192, 6_000_000 // C)
         for i in range(0, len(pi), step):
             o = conv(h, child_map(pi[i:i + step], oc[i:i + step], tab, nbr), K, b); o += flat.index_select(0, PI[i:i + step] * 8 + OC[i:i + step]).repeat_interleave(r, 1)
             out[i:i + step] = F.linear(F.layer_norm(o, (C,)), *o7) if last else o
         return out, sub, pi, oc, tab
     @torch.no_grad()
     def run(s, z, c, res, guide=None):
-        h = F.linear(z.float(), *s.w('from_latent')); nbr = root_map(c, res); subs = []
+        h = F.linear(z.float().to(DEV), *s.w('from_latent')); nbr = root_map(c, res); subs = []
         for i, C in enumerate(s.ch[:-1]):
             t = time.time(); step = max(256, 3_000_000 // C)
             for j in range(s.nb[i]): h = s.next(f'blocks.{i}.{j}', h, nbr, step)
             last = i == len(s.ch) - 2; n = len(h); h, sub, pi, oc, tab = s.up(f'blocks.{i}.{s.nb[i]}', h, nbr, None if guide is None else guide[i], s.ch[i + 1], last, max(256, step // 4)); subs.append(sub)
             c = c[pi] * 2 + np.stack([oc & 1, oc >> 1 & 1, oc >> 2 & 1], 1); say(f'  level {i}: {n} -> {len(pi)} voxels, {time.time() - t:.0f}s')
             if not last: nbr = child_map(pi, oc, tab, nbr)
-        return h, c, subs, (pi, oc, tab, nbr)
+        return h.cpu(), c, subs, (pi, oc, tab, nbr)
 
 def mesh(h, c, res, maps):
     """Flexible dual grid -> triangles (y up, facing +z)."""
