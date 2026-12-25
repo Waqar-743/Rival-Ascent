@@ -1,26 +1,27 @@
 // node tools/qa/bodies.mjs <url> <outdir> [ids] [arena] : every fighter in every kind of pose, seen from three sides in the real game.
-import { chromium } from 'playwright-core'
+import { launch, soft } from './browser.mjs'
 import sharp from 'sharp'
 import { mkdirSync } from 'node:fs'
 const [url, out, ids = 'ember,tide,nova,basalt,kite,rime,brass,pollen,dusk,veil,flare,slate', arena = 'shrine', only = ''] = process.argv.slice(2)
 mkdirSync(out, { recursive: true })
-const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio'] })
+const b = await launch()
 const p = await b.newPage({ viewport: { width: 1280, height: 720 } })
 p.on('pageerror', (e) => console.log('PAGE ERROR', e.message))
 p.on('console', (m) => ['error', 'warning'].includes(m.type()) && console.log(m.type(), m.text().slice(0, 900)))
 await p.goto(url.replace(/#.*$/, '') + '#test')
 await p.waitForFunction(() => window.__game?.flow === 'title', null, { timeout: 90000 })
+if (soft) { p.setDefaultTimeout(600000); await p.evaluate(() => { __game.__draw = __game.stage.render; __game.stage.render = () => {} }) } // only the pictures asked for are drawn
 await p.keyboard.press('Enter')
 const W = 300, H = 380
 for (const id of ids.split(',')) {
-  await p.evaluate(({ id, arena }) => void __game.begin({ mode: 'versus', difficulty: 0, player: id, rival: 'nova', arena }), { id, arena })
+  await p.evaluate(({ id, arena }) => { if (__game.__draw) __game.stage.render = () => {}; void __game.begin({ mode: 'versus', difficulty: 0, player: id, rival: 'nova', arena }) }, { id, arena })
   await p.waitForFunction(() => window.__game.flow === 'walkout', null, { timeout: 60000 })
   await p.evaluate(() => { window.requestAnimationFrame = () => 0; __game.director.skip() })
-  await p.evaluate(() => { for (let i = 0; i < 60 && __game.match?.phase !== 'fight'; i++) __game.advance(0.25) })
+  await p.evaluate(() => { for (let i = 0; i < 60 && __game.match?.phase !== 'fight'; i++) __game.advance(0.25); if (__game.__draw) __game.stage.render = __game.__draw })
   const cases = await p.evaluate((id) => {
     const m = __game.name[id].moves, list = ['stance', 'guard', 'walk', 'run', 'strafe']
     for (const s of Object.keys(m)) list.push(`${s}@${m[s].hit}`)
-    list.push('heavy@.25', 'stun high', 'stun low', 'down', 'rising', 'win', 'lose', 'bow', 'walkout', 'charge')
+    list.push('heavy@.25', 'stun high', 'stun low', 'down', 'ko', 'rising', 'win', 'lose', 'bow', 'walkout', 'charge')
     return list
   }, id)
   const wanted = only ? cases.filter((c) => only.split(',').some((o) => c.startsWith(o))) : cases, tiles = []
@@ -38,6 +39,7 @@ for (const id of ids.split(',')) {
       else if (name === 'strafe') { s.vel.x = def.speed; run(47) }
       else if (name.startsWith('stun')) { s.mode = 'stun'; s.hitKind = name.split(' ')[1]; s.hitDir = { x: 0.3, y: 0, z: -0.95 }; s.hitForce = 0.8; s.modeDuration = 0.6; run(6) }
       else if (name === 'down') { s.mode = 'down'; s.modeDuration = 1; run(58) }
+      else if (name === 'ko') { s.mode = 'down'; s.modeDuration = 0.83; run(50); s.hp = 0; s.mode = 'lose'; s.modeTime = 0; run(60) }
       else if (name === 'rising') { s.mode = 'down'; s.modeDuration = 1; run(58); s.mode = 'rising'; s.modeTime = 0; run(28) }
       else if (name === 'win' || name === 'lose') { s.mode = name; run(75) }
       else if (name === 'bow' || name === 'walkout') { v.root.position.set(0, 0, 0); v.root.rotation.set(0, 0, 0); for (let i = 0; i < 60; i++) v.perform(name, i / 60, 1 / 60) }
@@ -47,8 +49,8 @@ for (const id of ids.split(',')) {
       const { stage } = g, { camera, renderer } = stage, c = renderer.domElement, x = s.pos.x, z = s.pos.z, keep = [camera.position.clone(), camera.quaternion.clone(), camera.fov, camera.aspect], shots = []
       Object.assign(stage.fx, { focus: 0, aperture: 0, letterbox: 0, fade: 0, radialBlur: 0, saturation: 0, flash: 0 })
       for (const yaw of [35, 90, 200, -60]) {
-        const a = (yaw * Math.PI) / 180, y = name === 'down' ? 0.35 : 0.98
-        camera.position.set(x + 4.3 * Math.sin(a), name === 'down' ? 1.7 : 1.25, z + 4.3 * Math.cos(a)); camera.lookAt(x, y, z); camera.fov = 30; camera.updateProjectionMatrix(); camera.updateMatrixWorld(); stage.render(0)
+        const a = (yaw * Math.PI) / 180, flat = name === 'down' || name === 'ko', y = flat ? 0.35 : 0.98
+        camera.position.set(x + 4.3 * Math.sin(a), flat ? 1.7 : 1.25, z + 4.3 * Math.cos(a)); camera.lookAt(x, y, z); camera.fov = 30; camera.updateProjectionMatrix(); camera.updateMatrixWorld(); stage.render(0)
         const k = document.createElement('canvas'), w = (c.height * W) / H; k.width = W; k.height = H; k.getContext('2d').drawImage(c, (c.width - w) / 2, 0, w, c.height, 0, 0, W, H); shots.push(k.toDataURL('image/jpeg', 0.92).split(',')[1])
       }
       camera.position.copy(keep[0]); camera.quaternion.copy(keep[1]); camera.fov = keep[2]; camera.updateProjectionMatrix(); r.root.visible = true
