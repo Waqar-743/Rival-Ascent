@@ -553,6 +553,15 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
       const line = t || ''
       if (sub.textContent !== line) sub.textContent = line
     },
+    wipe() {
+      if (s.reducedMotion) return
+      root.querySelector('.wipe')?.remove()
+      const band = document.createElement('div')
+      band.className = 'wipe'
+      band.innerHTML = logo
+      band.onanimationend = (e) => e.target === band && band.remove()
+      root.append(band)
+    },
     result(r) {
       result = r
       if (screen === 'result') draw()
@@ -563,7 +572,8 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
       if (k === filmKey) return
       filmKey = k
       const el = main.querySelector<HTMLElement>('.caption')!
-      el.classList.toggle('right', c?.side === 1)
+      el.classList.toggle('right', c?.side === 1 && kind !== 'replay')
+      el.classList.toggle('low', kind === 'replay')
       el.style.setProperty('--tone', c?.color || '#defa45')
       el.innerHTML = c
         ? head(c.title, c.kicker) + '<div>' + c.detail + '</div>'

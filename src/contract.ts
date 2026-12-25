@@ -361,6 +361,8 @@ export interface UI {
   event(e: GameEvent, m: MatchState): void
   film(caption: Director['caption'], kind: 'title' | 'walkout' | 'replay' | 'victory'): void
   subtitle(text: string | null): void
+  /** Sweeps the emblem across the screen to hide a cut between the fight and a film. */
+  wipe(): void
   result(r: ResultInfo): void
   /** Menus, called each frame so pads can drive them. */
   update(dt: number): void

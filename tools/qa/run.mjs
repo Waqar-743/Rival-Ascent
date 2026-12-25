@@ -42,7 +42,7 @@ try {
       },
     })
   })
-  await p.goto('http://127.0.0.1:4413/#test')
+  await p.goto((process.argv[2] ?? 'http://127.0.0.1:4413/') + '#test')
   await wait(() => window.__game?.flow === 'title')
   await ev(() => {
     window.g = __game
@@ -85,7 +85,11 @@ try {
           else m.fighters[1 - w].hp = 0
           until(() => m.phase !== 'fight')
           arr.push([m.round, m.winner, ...m.wins])
-          until(() => m.phase === 'fight' || g.flow === 'replay')
+          until(() => g.flow === 'replay')
+          if (Math.max(...m.wins) < g.config.target) {
+            click('skip')
+            until(() => g.flow === 'match' && m.phase === 'fight')
+          }
         }
         return [g.config.fighters, arr, g.flow]
       }, rounds),

@@ -36,7 +36,8 @@ export function recorder() {
     while (stamped < written) {
       const item = events[stamped++ % 256]
       item.time = m.time
-      if (item.event?.type === 'hit' || item.event?.type === 'timeUp') contact = m.time
+      // When the clock runs out, a blow from the last moments still makes the better film.
+      if (item.event?.type === 'hit' || (item.event?.type === 'timeUp' && contact < m.time - 3)) contact = m.time
     }
     if (m.time === last) return
     const f = frames[count++ % capacity]

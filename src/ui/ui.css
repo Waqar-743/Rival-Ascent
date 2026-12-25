@@ -406,6 +406,10 @@
   padding: 0.8em 2.3em;
   clip-path: var(--brush);
 }
+.ra .caption.low {
+  bottom: 3%;
+  font-size: 0.86em;
+}
 .caption.right {
   left: auto;
   right: 4%;
@@ -872,6 +876,32 @@
   }
   to {
     transform: translateX(105%);
+  }
+}
+.ra .wipe {
+  pointer-events: none;
+  position: absolute;
+  z-index: 9;
+  inset: -4% -62%;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(97deg, var(--lime) 7%, var(--ink) 7.4% 13%, #d64229 13.4% 17%, var(--ink) 17.4% 83%, #d64229 83.4% 87%, var(--ink) 87.4% 93%, var(--lime) 93.4%);
+  clip-path: polygon(9% 0, 14% 0, 12% 6%, 100% 0, 91% 100%, 86% 100%, 88% 94%, 0 100%);
+  animation: wipe 660ms linear forwards;
+}
+.wipe .logo {
+  width: min(34vw, 62vh);
+}
+@keyframes wipe {
+  from {
+    transform: translateX(-100%);
+  }
+  38%,
+  52% {
+    transform: none;
+  }
+  to {
+    transform: translateX(100%);
   }
 }
 @media (orientation: portrait) {

@@ -1,5 +1,5 @@
 /** Wires the modules together: boot, menus, match flow, the frame loop. */
-import { STEP, type ArenaId, type ArenaView, type Difficulty, type FighterId, type FighterView, type GameEvent, type Match, type MatchConfig, type ResultInfo, type Settings } from './contract'
+import { STEP, type ArenaId, type ArenaView, type Difficulty, type Director, type FighterId, type FighterView, type GameEvent, type Match, type MatchConfig, type ResultInfo, type Settings } from './contract'
 import { ARENA_ORDER, ladderRivals, FIGHTERS } from './data'
 import { createStage } from './render'
 import { loadArena } from './arena'
@@ -50,6 +50,8 @@ let accumulator = 0
 let excitement = 0
 let clock = 0
 let koTimer = 0
+let cut: { wait: number; go: () => void } | null = null // a change of scene, waiting for the wipe to cover the screen
+let finisher = '' // name of the blow that ended the round, for the replay caption
 let ticket = 0 // cancels stale async scene changes
 
 function freshStats() { return { damage: 0, bestCombo: 0, stars: 0, parries: 0, seconds: 0 } }
@@ -123,7 +125,7 @@ const ui = createUI(document.getElementById('ui')!, {
     begin(current)
   },
   quit() { toMenu() },
-  skip() { director.skip() },
+  skip() { if (flow !== 'replay') director.skip(); else if (!cut) endReplay() },
   fullscreen() {
     if (document.fullscreenElement) void document.exitFullscreen()
     else void document.documentElement.requestFullscreen?.().catch(() => {})
@@ -149,6 +151,7 @@ async function guard(job: () => Promise<void>) {
 
 function toMenu() {
   const mine = ++ticket
+  cut = null
   match = null; config = null; paused = false; ladder = null
   flow = 'menu'
   audio.setTimeScale(1)
@@ -174,7 +177,7 @@ function begin(cfg: Start) {
     seed: (Date.now() ^ (Math.random() * 1e9)) >>> 0,
   }
   flow = 'loading'
-  match = null; paused = false
+  match = null; paused = false; cut = null; finisher = ''
   ui.subtitle(null)
   ui.show('loading'); ui.progress(0.15)
   const mine = ++ticket
@@ -206,6 +209,40 @@ function startFight() {
   ui.film(null, 'walkout')
   ui.show('match')
 }
+/** Runs the change once the wipe hides the picture. */
+function change(go: () => void) {
+  ui.wipe()
+  cut = { wait: settings.reducedMotion ? 0 : 0.27, go }
+}
+const decided = () => { const { winner, wins } = match!.state; return winner !== null && wins[winner] >= config!.target }
+/** Every round ends with a film of its last blow. */
+function startReplay() {
+  flow = 'replay'
+  input.clear()
+  ui.subtitle(null)
+  ui.show('film')
+  director.startReplay()
+}
+function endReplay() {
+  if (decided()) {
+    const w = match!.state.winner!
+    return change(() => { flow = 'victory'; director.startVictory(views[w], views[1 - w]) })
+  }
+  change(() => {
+    // The round-end pause is over; the next thing on the screen is the next round.
+    while (match!.state.phase === 'roundEnd') match!.step(input.read(0), 0)
+    accumulator = 0
+    input.clear()
+    flow = 'match'
+    director.startMatch(views[0], views[1], arena!)
+    ui.show('match')
+  })
+}
+function replayCaption(): Director['caption'] {
+  const { round, winner } = match!.state
+  const f = FIGHTERS[config!.fighters[winner ?? 0]]
+  return { kicker: 'Replay', title: 'Round ' + round, detail: winner === null ? 'Draw' : f.name + ' \u00b7 ' + (finisher || 'Time up'), side: winner ?? 0, color: f.color }
+}
 function showResult() {
   const m = match!.state
   const won = m.winner === 0
@@ -229,6 +266,7 @@ function onEvent(e: GameEvent) {
   ui.event(e, match!.state)
   if (e.type === 'hit') {
     excitement = Math.min(1, excitement + 0.08 + e.damage / 120)
+    if (e.final) finisher = FIGHTERS[config!.fighters[e.side]].moves[e.slot].name
     if (e.side === 0) {
       stats.damage += e.damage
       stats.bestCombo = Math.max(stats.bestCombo, e.combo)
@@ -239,7 +277,10 @@ function onEvent(e: GameEvent) {
     if (e.side === 0) stats.parries++
     excitement = Math.min(1, excitement + 0.2)
   } else if (e.type === 'ko') excitement = 1
-  else if (e.type === 'roundIntro' && e.final) audio.setMusic('final', config!.arena)
+  else if (e.type === 'roundIntro') {
+    finisher = ''
+    if (e.final) audio.setMusic('final', config!.arena)
+  }
   else if (e.type === 'matchEnd') { flow = 'ko'; koTimer = 1.6 }
 }
 
@@ -255,13 +296,15 @@ function step(raw: number) {
   ui.update(raw)
   if (paused) { audio.update(raw, 0); stage.render(0); return }
   clock += raw
+  if (cut && (cut.wait -= raw) <= 0) { const { go } = cut; cut = null; go() }
   if (director.inset && ui.inset) Object.assign(director.inset, ui.inset)
   const state = match?.state ?? null
   const scale = director.update(raw, flow === 'match' || flow === 'ko' ? state : null)
   if (state && (flow === 'match' || flow === 'ko')) {
     const dt = raw * scale
     accumulator = Math.min(accumulator + dt, 0.1)
-    while (accumulator >= STEP) {
+    // The round-end pose holds until the wipe has covered it.
+    while (accumulator >= STEP && !(cut && state.phase === 'roundEnd' && state.phaseTime > 0.86)) {
       accumulator -= STEP
       match!.step(input.read(0), director.cameraYaw, config!.mode === 'versus' ? input.read(1) : undefined)
     }
@@ -271,20 +314,13 @@ function step(raw: number) {
     stats.seconds += flow === 'match' ? dt : 0
     ui.hud(state, config!, raw)
     ui.subtitle(settings.captions ? audio.caption : null)
-    if (flow === 'ko' && (koTimer -= raw) <= 0) {
-      flow = 'replay'
-      ui.show('film')
-      director.startReplay()
-    }
+    if (!cut && (flow === 'ko' ? (koTimer -= raw) <= 0 : state.phase === 'roundEnd' && state.phaseTime > 0.5 && !decided())) change(startReplay)
   } else if (flow === 'walkout' || flow === 'replay' || flow === 'victory') {
-    ui.film(director.caption, flow)
-    if (director.done) {
+    ui.film(flow === 'replay' ? replayCaption() : director.caption, flow)
+    if (director.done && !cut) {
       if (flow === 'walkout') startFight()
-      else if (flow === 'replay') {
-        const w = match!.state.winner ?? 0
-        flow = 'victory'
-        director.startVictory(views[w], views[1 - w])
-      } else showResult()
+      else if (flow === 'replay') endReplay()
+      else showResult()
     }
   } else if (flow === 'title') ui.film(director.caption, 'title')
   for (const c of director.drainCues()) audio.cue(c)
