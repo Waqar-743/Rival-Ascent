@@ -8,14 +8,23 @@ export function flesh(mesh: T.SkinnedMesh) {
   const { bones } = mesh.skeleton
   const pose = { value: Array.from({ length: bones.length * 2 }, () => new T.Vector4()) }
   const m = new T.Matrix4(),
-    q = new T.Quaternion()
+    q = new T.Quaternion(),
+    near = new T.Quaternion()
   let stamp = -1
+  // every bone after the bone it hangs on
+  const order = bones.map((_, i) => i),
+    deep = (b: T.Object3D): number => (b.parent instanceof T.Bone ? 1 + deep(b.parent) : 0),
+    depth = bones.map(deep),
+    parent = bones.map((b) => bones.indexOf(b.parent as T.Bone))
+  order.sort((a, b) => depth[a] - depth[b])
   const fill = (renderer: T.WebGLRenderer) => {
     if (stamp === renderer.info.render.frame) return
     stamp = renderer.info.render.frame
     const from = mesh.skeleton.boneMatrices as Float32Array
-    for (let i = 0; i < bones.length; i++) {
+    for (const i of order) {
       q.setFromRotationMatrix(m.fromArray(from, i * 16))
+      // one turn has two spellings: keep to the one near the parent's, or the skin tears where the spelling changes
+      if (parent[i] >= 0 && q.dot(near.copy(pose.value[parent[i] * 2] as unknown as T.Quaternion)) < 0) q.set(-q.x, -q.y, -q.z, -q.w)
       const [x, y, z] = [m.elements[12], m.elements[13], m.elements[14]]
       pose.value[i * 2].set(q.x, q.y, q.z, q.w)
       pose.value[i * 2 + 1].set(0.5 * (x * q.w + y * q.z - z * q.y), 0.5 * (-x * q.z + y * q.w + z * q.x), 0.5 * (x * q.y - y * q.x + z * q.w), -0.5 * (x * q.x + y * q.y + z * q.z))
@@ -38,9 +47,7 @@ vec4 real=pose[joint.x]*skinWeight.x,dual=pose[joint.x+1]*skinWeight.x;
 for(int i=1;i<4;i++){
   float w=skinWeight[i];
   if(w<=0.)continue;
-  vec4 r=pose[joint[i]];
-  if(dot(r,pose[joint.x])<0.)w=-w;
-  real+=r*w;dual+=pose[joint[i]+1]*w;
+  real+=pose[joint[i]]*w;dual+=pose[joint[i]+1]*w;
 }
 float size=1./length(real);real*=size;dual*=size;`,
       )
