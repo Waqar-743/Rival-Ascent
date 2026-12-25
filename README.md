@@ -36,11 +36,13 @@ Or get the files from the [newest release](https://github.com/Waqar-743/Rival-As
 ## Features
 
 - 12 fighters, each with their own fighting style and special move
-- Punches, kicks and flying attacks cut from recordings of real martial artists
+- Punches, kicks and flying attacks cut from recordings of real martial artists. Everybody has a 360° kick and a jumping kick
 - 9 arenas built on real panorama photographs and scanned ground
 - Ladder, single fight, two players and training
+- A leaderboard with the wins and losses of every fighter
 - Slow-motion specials with a full 360° camera, and a replay after every round
 - Touch, keyboard, mouse and gamepad. Two players can share one phone, tablet or computer
+- Put the on-screen buttons where you like, change their size, and walk with a stick or with arrows
 - Picture quality adjusts itself to the phone or computer
 
 ![Nova using Thunder Cyclone](docs/special.jpg)
@@ -62,11 +64,14 @@ Or get the files from the [newest release](https://github.com/Waqar-743/Rival-As
 | Dusk | Silat | Moon Snare |
 | Veil | Ninjutsu | Other Side |
 | Flare | Jeet Kune Do | Red Dragon |
-| Slate | Krav Maga | Marked |
+| Slate | Hapkido | Marked |
 
 ## Controls
 
 On a phone you get a stick and seven round buttons. In two-player mode each player has one half of the screen.
+**Settings → Move the buttons** lets you drag every button to another place and make it bigger or smaller, on a phone and on a
+computer. **Move with** changes the stick into arrows: tap an arrow twice and hold it to run.
+
 On a computer the same buttons are on the screen for the mouse, and these keys work:
 
 | Action | Arrows layout | WASD layout | Gamepad |
@@ -74,6 +79,8 @@ On a computer the same buttons are on the screen for the mouse, and these keys w
 | Move | Arrow keys | WASD | Left stick |
 | Punch | S | J | X |
 | Kick (hold to charge, release in the green) | D | K | A |
+| 360° kick | D, D | K, K | A, A |
+| Jumping kick | Q, D | I, K | LT, A |
 | Low attack | A | L | Y |
 | Special, at full energy | E | U | LB |
 | Guard | Space | Space | RB |
