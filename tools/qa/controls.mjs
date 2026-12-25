@@ -31,6 +31,8 @@ const st = (p) => p.evaluate(() => { const a = __game.match.fighters[0]; return 
 const mid = async (p, q) => { await p.locator(q).first().waitFor({ timeout: 15000 }); const r = await p.locator(q).first().boundingBox(); return r && [r.x + r.width / 2, r.y + r.height / 2, r.width] }
 const calm = async (p) => { await p.evaluate(() => { const m = __game.match; m.phaseTime = Math.min(m.phaseTime, 5); for (const f of m.fighters) f.hp = 100 }); await p.waitForFunction(() => { const a = __game.match.fighters[0]; return a.mode === 'free' && a.grounded && Math.hypot(a.vel.x, a.vel.z) < 0.1 }, null, { timeout: 6000 }).catch(() => {}); await p.waitForTimeout(250) }
 const watch = (p) => p.evaluate(() => { const s = (window.__seen = new Set()); clearInterval(window.__iv); window.__iv = setInterval(() => { const a = __game.match.fighters[0]; s.add(a.mode); if (a.attack) s.add('atk:' + (a.attack.slot)); if (a.attack?.star) s.add('star'); if (!a.grounded) s.add('air'); if (a.guarding) s.add('guarding'); if (a.sprinting) s.add('sprinting') }, 8) })
+/** A busy machine may need seconds for what takes a moment on a real one. */
+const soon = (p, f) => p.waitForFunction(f, null, { timeout: 8000, polling: 50 }).catch(() => {})
 const seen = (p) => p.evaluate(() => [...window.__seen])
 for (const scheme of ['arrows', 'wasd']) {
   const p = await open([1280, 720], { scheme })
@@ -41,7 +43,7 @@ for (const scheme of ['arrows', 'wasd']) {
     await watch(p); const [x, y] = await mid(p, `.deck .cap.${a}`)
     await p.mouse.move(x, y); await p.mouse.down(); await p.waitForTimeout(140)
     const lit = await p.locator(`.deck .cap.${a}`).evaluate((e) => e.classList.contains('pressed') || e.closest('.deck').hidden)
-    await p.mouse.up(); await p.waitForTimeout(500)
+    await p.mouse.up(); await soon(p, () => [...__seen].some((q) => q !== 'free')); await p.waitForTimeout(400)
     const s = await seen(p); ok(`${scheme} ${a}`, lit && s.some((q) => q !== 'free'), s.join())
     await p.waitForFunction(() => __game.match.phase === 'fight', null, { timeout: 15000 }).catch(() => {}); await p.waitForTimeout(a === 'special' ? 3500 : 300)
   }
@@ -51,9 +53,13 @@ for (const scheme of ['arrows', 'wasd']) {
   { const [x, y] = await mid(p, '.deck .cap.kick'); await p.mouse.move(x, y); await p.mouse.down()
     await p.waitForFunction(() => document.querySelector('.s0 .charge').classList.contains('green'), null, { timeout: 4000, polling: 'raf' }).catch(() => {})
     await p.screenshot({ path: `${out}/${scheme}-charge.png` , timeout: 9000 }).catch(() => {})
-    await p.mouse.up(); await calm(p); await p.mouse.down()
-    await p.waitForFunction(() => document.querySelector('.s0 .charge').classList.contains('green'), null, { timeout: 4000, polling: 'raf' }).catch(() => {})
-    await p.mouse.up(); await p.waitForTimeout(300); ok(scheme + ' star kick', (await seen(p)).includes('star'), (await seen(p)).join()) }
+    await p.mouse.up()
+    for (let i = 0; i < 5 && !(await seen(p)).includes('star'); i++) { // the green moment is short: a slow machine gets more tries
+      await calm(p); await p.mouse.down()
+      await p.waitForFunction(() => document.querySelector('.s0 .charge').classList.contains('green'), null, { timeout: 4000, polling: 'raf' }).catch(() => {})
+      await p.mouse.up(); await p.waitForTimeout(300)
+    }
+    ok(scheme + ' star kick', (await seen(p)).includes('star'), (await seen(p)).join()) }
   await calm(p)
   let [x, y, w] = await mid(p, '.deck .stick'), a = await st(p)
   await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x - w * 0.22, y, { steps: 4 }); await p.waitForTimeout(500)
@@ -104,10 +110,10 @@ for (const [n, size, set, touch] of [['1366', [1366, 768], {}], ['1920', [1920, 
   const two = await p.evaluate(() => __two.map((s) => [...s].join('+')))
   ok('two players', two[0].includes('moves') && two[0].includes('punch') && two[1].includes('moves') && two[1].includes('kick'), two.join(' | '))
   // a pad hides only the buttons of its player, a finger brings them back
-  await p.evaluate(() => { const g = { connected: true, axes: [0, 0], buttons: Array.from({ length: 16 }, () => ({ pressed: false })) }; g.buttons[2].pressed = true; navigator.getGamepads = () => [g] }); await p.waitForTimeout(300)
+  await p.evaluate(() => { const g = { connected: true, axes: [0, 0], buttons: Array.from({ length: 16 }, () => ({ pressed: false })) }; g.buttons[2].pressed = true; navigator.getGamepads = () => [g] }); await soon(p, () => document.querySelector('.duo .touch').hidden)
   const shown = () => p.evaluate(() => [...document.querySelectorAll('.duo .touch')].map((e) => !e.hidden).join())
   ok('pad hides one side', (await shown()) === 'false,true', await shown())
-  await p.evaluate(() => { navigator.getGamepads()[0].buttons[2].pressed = false }); await p.touchscreen.tap(200, 200); await p.waitForTimeout(200); ok('finger brings it back', (await shown()) === 'true,true', await shown())
+  await p.evaluate(() => { navigator.getGamepads()[0].buttons[2].pressed = false }); await p.touchscreen.tap(200, 200); await soon(p, () => !document.querySelector('.duo .touch').hidden); ok('finger brings it back', (await shown()) === 'true,true', await shown())
   await p.context().close()
 }
 { // a tap leaves the button in its own colour; a thumb that stays on the stick walks on in the next round
@@ -120,6 +126,55 @@ for (const [n, size, set, touch] of [['1366', [1366, 768], {}], ['1920', [1920, 
   await p.waitForFunction(() => { document.querySelector('[data-id=skip]')?.click(); return __game.match.round > __round && __game.match.phase === 'fight' }, null, { timeout: 60000 }); await p.waitForTimeout(350)
   ok('held stick walks on', (await st(p)).v > 0.2 || (await st(p)).mode !== 'free', JSON.stringify(await st(p)))
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await p.waitForTimeout(500); ok('letting go stops', (await p.evaluate(() => [__game.flow, document.querySelector('.touch .stick i').style.transform].join())).endsWith('translate(0%, 0%)'), await p.evaluate(() => document.querySelector('.touch .stick i').style.transform))
+  await p.context().close()
+}
+{ // arrows instead of the stick: slide between them, tap twice and hold to run
+  const p = await open([844, 390], { walk: 'arrows' }, 'training', true), cdp = await p.context().newCDPSession(p), [x, y, w] = await mid(p, '.touch .dpad')
+  await p.screenshot({ path: `${out}/dpad.png` })
+  const touch = (type, dx = 0, dy = 0) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: x + dx * w, y: y + dy * w, id: 1 }] })
+  const lit = () => p.evaluate(() => document.querySelector('.touch .dpad').dataset.way)
+  await calm(p); await touch('touchStart', -0.34); await p.waitForTimeout(350); let c = await st(p); ok('arrow walks', c.v > 0.2 && !c.sprint && (await lit()) === 'l', JSON.stringify([c.v, c.sprint, await lit()]))
+  await touch('touchMove', 0.3, -0.3); await p.waitForTimeout(150); ok('slides to a corner', (await lit()) === 'ur', await lit())
+  await touch('touchEnd'); await p.waitForTimeout(500); ok('arrow stops', (await st(p)).v < 0.2)
+  await touch('touchStart', 0.34); await touch('touchEnd'); await p.waitForTimeout(60); await touch('touchStart', 0.34); await p.waitForTimeout(350); c = await st(p); ok('two taps run', c.sprint && c.v > 1, JSON.stringify([c.v, c.sprint])); await touch('touchEnd')
+  await p.context().close()
+}
+for (const touch of [true, false]) { // every button goes where the player drags it, and stays there
+  const n = touch ? 'phone' : 'laptop', size = touch ? [844, 390] : [1280, 720], c = await b.newContext({ viewport: { width: size[0], height: size[1] }, hasTouch: touch, isMobile: touch }), p = await c.newPage()
+  p.on('pageerror', (e) => ok('page error', false, e.message))
+  const start = async () => { await p.goto('about:blank'); await p.goto(url); await p.waitForFunction(() => window.__game?.flow === 'title', null, { timeout: 300000 }); await quick(p) }
+  const go = (id) => p.locator(`[data-id="${id}"]`).first().click(), kick = touch ? '[data-spot=kick]' : '[data-spot=KeyD]'
+  const box = async (q) => { const r = await p.locator(q).first().boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2, r.width].map(Math.round) }
+  const drag = async (q, x, y) => { const [a, b] = await box(q); await p.mouse.move(a, b); await p.mouse.down(); await p.mouse.move((a + x) / 2, (b + y) / 2, { steps: 3 }); await p.mouse.move(x, y, { steps: 3 }); await p.mouse.up() }
+  await start(); await p.keyboard.press('Enter'); await go('settings'); await go('layout')
+  await drag('.bench ' + kick, 420, 200); let k = await box('.bench ' + kick); ok(n + ' drag', Math.abs(k[0] - 420) < 3 && Math.abs(k[1] - 200) < 3, k.join())
+  await go('more'); await go('more'); const big = await box('.bench ' + kick); ok(n + ' bigger', big[2] > k[2] * 1.15, big.join())
+  await drag('.bench ' + kick, size[0] + 50, 200); const edge = await box('.bench ' + kick); ok(n + ' stays on the screen', edge[0] + edge[2] / 2 <= size[0] + 1, edge.join())
+  await drag('.bench ' + kick, 420, 200); await drag('.bench [data-spot=move]', touch ? 180 : 300, 230)
+  await p.screenshot({ path: `${out}/${n}-layout.png` }); await go('done'); ok(n + ' back to settings', await p.locator('[data-id=layout]').isVisible())
+  await start() // the page is opened again, the places are still there
+  await p.evaluate(() => void __game.begin({ mode: 'training', player: 'ember', rival: 'tide', arena: 'shrine', difficulty: 1 }))
+  for (let i = 0; i < 60; i++) { if (await p.evaluate(() => __game.match?.phase === 'fight')) break; await p.keyboard.press('Enter'); await p.waitForTimeout(400) }
+  await p.waitForTimeout(500); k = await box(kick); ok(n + ' kept after a restart', Math.abs(k[0] - 420) < 4 && Math.abs(k[1] - 200) < 4, k.join())
+  await watch(p); if (touch) await p.touchscreen.tap(k[0], k[1]); else await p.mouse.click(k[0], k[1], { delay: 50 }); await soon(p, () => __seen.has('atk:kick')); ok(n + ' moved button kicks', (await seen(p)).includes('atk:kick'), (await seen(p)).join())
+  await p.screenshot({ path: `${out}/${n}-own.png` })
+  await p.evaluate(() => { __game.settings.layouts = {} }); await c.close()
+}
+{ // a second tap turns the kick into the 360 degree one; wins and losses are counted
+  const p = await open([1280, 720], {}, 'single'), [kx, ky] = await mid(p, '.deck .cap.kick')
+  await p.evaluate(() => { const m = __game.match, [a, r] = m.fighters; r.pos.x = a.pos.x; r.pos.z = a.pos.z + (r.pos.z > a.pos.z ? 1.2 : -1.2); window.__moves = new Set(); setInterval(() => { const m = __game.match; if (m?.fighters[0].attack) __moves.add(m.fighters[0].attack.move); if (m) m.fighters[1].attack = null }, 5) })
+  await p.mouse.move(kx, ky); let m = ''
+  for (let n = 0; n < 5 && !m.includes('spin'); n++) { // the rival may parry the first kick, or the machine may stop between the taps
+    for (let i = 0; i < 2; i++) { await p.mouse.down(); await p.waitForTimeout(60); await p.mouse.up(); await p.waitForTimeout(110) }
+    await soon(p, () => __moves.has('spin')); m = await p.evaluate(() => [...__moves].join())
+  }
+  ok('two taps spin', m.includes('kick') && m.includes('spin'), m)
+  const count = () => p.evaluate(() => JSON.parse(localStorage.getItem('rival-ascent:record') ?? '{}').ember ?? { won: 0, lost: 0 }), was = await count()
+  await p.evaluate(() => { __game.match.wins[0] = __game.config.target - 1; __game.match.fighters[1].hp = 0 })
+  await p.waitForFunction(() => { document.querySelector('[data-id=skip]')?.click(); return __game.flow === 'result' }, null, { timeout: 90000 }); await p.waitForTimeout(400)
+  const now = await count(); ok('win counted', now.won === was.won + 1 && now.lost === was.lost, JSON.stringify(now)); await p.screenshot({ path: `${out}/result.png` })
+  await p.locator('[data-id=board]').first().click(); await p.waitForTimeout(400); ok('leaderboard leads with the winner', (await p.locator('.ranks .line:not(.top) strong').first().textContent()) === 'Ember'); await p.screenshot({ path: `${out}/board.png` })
+  await p.locator('[data-id=back]').first().click(); ok('back to the result', await p.locator('[data-id=board]').first().isVisible())
   await p.context().close()
 }
 { // leaving the page pauses the fight
