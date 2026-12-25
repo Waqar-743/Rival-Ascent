@@ -10,6 +10,7 @@ const cast = {
   ember: ['#c8281e', 0.5, 0.4, 0.8, 3], tide: ['#12a59c', 0.5, 0.35, 0.84, 8], nova: ['#6f3aa0', 0.5, 0.4, 0.8, 12],
   basalt: ['#c97a14', 0.5, 0.38, 0.86, 17], kite: ['#93c01f', 0.5, 0.42, 0.84, 21],
   rime: ['#1c56d2', 0.5, 0.42, 0.86, 26], brass: ['#df4218', 0.5, 0.47, 1, 31], pollen: ['#e62f72', 0.5, 0.44, 0.98, 35], dusk: ['#7440bf', 0.5, 0.36, 0.86, 41],
+  veil: ['#8f1d3f', 0.5, 0.42, 0.86, 46], flare: ['#eba900', 0.5, 0.42, 0.86, 52], slate: ['#5a6a7d', 0.5, 0.42, 0.86, 57],
 }
 const paint = (colour, seed) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${N}" height="${N}">
 <defs><filter id="brush" x="-30%" y="-30%" width="160%" height="160%"><feTurbulence type="fractalNoise" baseFrequency=".012 .22" numOctaves="3" seed="${seed}"/><feDisplacementMap in="SourceGraphic" scale="34" xChannelSelector="R" yChannelSelector="G"/></filter>
@@ -34,7 +35,7 @@ if (existsSync(heads)) {
   const paper = await sharp('src/ui/roster.webp').extract({ left: N * 2, top: N, width: N, height: N }).png().toBuffer()
   const roster = await sharp({ create: { width: N * 3, height: N * 2, channels: 3, background: '#000' } }).composite([...(await tile(['ember', 'tide', 'nova', 'basalt', 'kite'], 3)), { input: paper, left: N * 2, top: N }]).webp({ quality: 84, effort: 6 }).toBuffer()
   await sharp(roster).toFile('src/ui/roster.webp')
-  await sharp({ create: { width: N * 2, height: N * 2, channels: 3, background: '#000' } }).composite(await tile(['rime', 'brass', 'pollen', 'dusk'], 2)).webp({ quality: 84, effort: 6 }).toFile('src/ui/challengers.webp')
+  await sharp({ create: { width: N * 4, height: N * 2, channels: 3, background: '#15161e' } }).composite(await tile(['rime', 'brass', 'pollen', 'dusk', 'veil', 'flare', 'slate'], 4)).webp({ quality: 84, effort: 6 }).toFile('src/ui/challengers.webp')
   console.log('portraits done')
 }
 if (url) {

@@ -4,7 +4,8 @@ import { lamp } from '../arena/lamp'
 import { ambient } from '../arena/pack'
 import { FIGHTERS } from '../data'
 import { STAR_MIN, STAR_MAX } from '../sim'
-import { lanceDistance } from '../sim/powers'
+import { lanceDistance, parry, vanish } from '../sim/powers'
+import { MOTIONS, blow } from '../fighters/moves'
 import { createBits } from './bits'
 import { createStream, type Hue } from './stream'
 
@@ -17,7 +18,7 @@ const dice = (n: number) => {
   const x = sin(n * 127.1 + 311.7) * 43758.5453
   return x - floor(x)
 }
-const hueOf: Record<FighterId, Hue> = { ember: 'fire', tide: 'water', nova: 'volt', basalt: 'lava', kite: 'lime', rime: 'frost', brass: 'gold', pollen: 'rose', dusk: 'night' }
+const hueOf: Record<FighterId, Hue> = { ember: 'fire', tide: 'water', nova: 'volt', basalt: 'lava', kite: 'lime', rime: 'frost', brass: 'gold', pollen: 'rose', dusk: 'night', veil: 'sash', flare: 'dragon', slate: 'steel' }
 /** What a special throws on its surroundings. */
 const shineOf: Record<Hue, [number, number, number]> = {
   fire: [1, 0.4, 0.1],
@@ -33,6 +34,9 @@ const shineOf: Record<Hue, [number, number, number]> = {
   star: [0.3, 1, 0.45],
   white: [1, 1, 1],
   moon: [0.7, 0.75, 1],
+  sash: [1, 0.2, 0.36],
+  dragon: [1, 0.3, 0.09],
+  steel: [0.8, 0.9, 1],
 }
 /** Loose ground of every place, as seen in sunlight. */
 const grounds: Record<string, [number, number, number]> = {
@@ -91,6 +95,8 @@ export function effects(stage: Stage) {
       points: Array.from({ length: REACH }, () => ({ x: 0, y: 0, z: 0, ix: 0, iy: 0, iz: 0, age: 0, speed: 0 })),
       n: 0,
       move: '',
+      /** where the move stood in the last picture */
+      u: 0,
       wet: 0,
       feet: [vec(), vec()],
       up: [0, 0],
@@ -98,6 +104,9 @@ export function effects(stage: Stage) {
       calm: 9,
     }))
   let cursor = 0,
+    dirX = 0,
+    dirY = 0,
+    dirZ = 0,
     clock = 0,
     dtLast = 1 / 60,
     quiet = false,
@@ -273,6 +282,26 @@ export function effects(stage: Stage) {
         for (let i = 0; i < 3; i++) spawn('ring', p, 1.7 + i * 0.8, 0.4 + 0.12 * i, 'gold', 1.2).age = -0.05 * i
         for (let i = 0; i < 8; i++) fling(spawn('glint', o, 0.32 + 0.3 * random(), 0.42, 'gold', 1.6), 1.6)
         break
+      case 'veil':
+        // black smoke, torn open by strips of red silk
+        smoke(o, 5, 0.05, 0.045, 0.055, 0.42, 0.5, 0.8, 2.3)
+        for (let i = 0; i < 26; i++) shade(fling(spawn('petal', o, 0.05 + 0.07 * random(), 1.9), 3.7, 1.7), 0.62, 0.02 + 0.03 * random(), 0.07)
+        for (let i = 0; i < 6; i++) fling(spawn('glint', o, 0.12 + 0.2 * random(), 0.5, 'sash', 1.7), 2)
+        break
+      case 'flare':
+        for (let i = 0; i < 3; i++) {
+          const s = shade(fling(spawn('blast', i ? o : p, i ? 0.95 + 0.4 * random() : 1.7, i ? 0.9 : 0.75, 'dragon', 2.5), i ? 1.3 : 0.1, 0.3), 0.1, 0.05, 0.04, 0.88)
+          s.grow = 0.4
+        }
+        for (let i = 0; i < 44; i++) fling(spawn('mote', o, 0.016 + 0.022 * random(), 0.9 + 0.9 * random(), 'dragon', 2.6), 3.6, 1.2)
+        for (let i = 0; i < 2; i++) spawn('ring', p, 2.1 + 0.9 * i, 0.38 + 0.12 * i, 'dragon', 1.2).age = -0.05 * i
+        break
+      case 'slate':
+        for (let i = 0; i < 3; i++) spawn('ring', p, 1.5 + i * 0.9, 0.28 + 0.1 * i, 'steel', 1.3).age = -0.045 * i
+        sparks(p, 46, 'steel', 7.5, 2.2, 0.022, 0.55)
+        for (let i = 0; i < 7; i++) fling(spawn('glint', o, 0.2 + 0.34 * random(), 0.4, 'steel', 1.7), 2.2)
+        smoke(o, 4, 0.5, 0.54, 0.6, 0.24, 0.45, 0.9, 1.4)
+        break
       case 'dusk':
         smoke(o, 7, 0.05, 0.035, 0.09, 0.62, 0.55, 1.1, 1.5)
         for (let i = 0; i < 8; i++) fling(spawn('glint', o, 0.08 + 0.16 * random(), 0.6, 'night', 1.8), 2)
@@ -362,6 +391,20 @@ export function effects(stage: Stage) {
       case 'nova':
         spawn('bolt', q, 0.12, 0.1, 'volt', 1.4).end.set(q.x + (random() - 0.5) * 0.6, q.y + (random() - 0.5) * 0.7, q.z + (random() - 0.5) * 0.6)
         return
+      case 'veil':
+        if (random() < 0.6) {
+          s = shade(spawn('smoke', q, 0.2 + 0.16 * random(), 1.6), 0.09, 0.08, 0.1, 0.2)
+          s.p.y = o.y + 0.12 + 0.3 * random()
+          s.grow = 1.4
+        } else s = shade(spawn('petal', q, 0.035 + 0.03 * random(), 1.9), 0.6, 0.02, 0.07)
+        break
+      case 'flare':
+        s = spawn('mote', q, 0.012 + 0.012 * random(), 1.5, 'dragon', 2.2)
+        break
+      case 'slate':
+        if (random() < 0.5) return
+        s = spawn('glint', q, 0.08 + 0.12 * random(), 0.8, 'steel', 1.2)
+        break
       case 'brass':
       case 'dusk':
         s = spawn('glint', q, 0.1 + 0.16 * random(), 0.9, hueOf[v.id], 1.3)
@@ -600,6 +643,54 @@ export function effects(stage: Stage) {
           spawn('glint', root, 0.2 + 0.25 * random(), 0.35, 'gold', 1.6)
         }
         break
+      case 'veil':
+        layer(1)
+        cell('wisp')
+        ink(0.85 * k, 0, 0.12, 'sash')
+        body(0.035, 0.03, 0.04)
+        for (let j = 0; j < 5; j++) coil(o, 1.05, 0.34, 0.04, 1.95, clock * 6 + (j * tau) / 5, 5, 0.42, 1, 0.05)
+        // one red thread inside the smoke
+        layer(2)
+        ink(0.95 * k, 1, 1.7, 'sash')
+        for (let j = 0; j < 2; j++) coil(o, 0.92, 0.46, 0.1, 1.85, clock * 7.5 + j * PI, 6.4, 0.085, 1, 0.05, 40)
+        if (random() < dtLast * 46) {
+          const t = random() * tau
+          place(t, 0.75, 0.15, root)
+          const s = shade(spawn('smoke', root, 0.4, 1), 0.06, 0.055, 0.07, 0.42)
+          s.v.set(-sin(t) * 0.9, 0.5, cos(t) * 0.9)
+          s.grow = 1.2
+        }
+        break
+      case 'flare':
+        layer(2)
+        // two tails of fire climb round him and cross in front of the chest
+        for (let j = 0; j < 2; j++) {
+          cell('stream')
+          ink(0.62 * k, 0.55, 1.5, 'dragon')
+          body(0.09, 0.03, 0.02)
+          coil(o, 0.95, 0.42, 0.05, 1.9, (j ? -1 : 1) * clock * 5.5 + j * PI, j ? -5.6 : 5.6, 0.24, 1, 0.05, 36)
+        }
+        for (let j = 0; j < 8; j++) {
+          const t = (j * tau) / 8 + clock * 1.4
+          place(t, 0.86, 0, root)
+          flame(root.x, 0, root.z, (0.36 + 0.2 * sin(clock * 6 + j * 2)) * k, j, min(1, k * 1.3))
+        }
+        if (random() < dtLast * 80) {
+          place(random() * tau, 0.9 * random(), 0.1 + random(), root)
+          spawn('mote', root, 0.012 + 0.016 * random(), 1, 'dragon', 2.4).v.set((random() - 0.5) * 0.9, 1.9 + random(), (random() - 0.5) * 0.9)
+        }
+        break
+      case 'slate':
+        // One cold ring on the ground: everything about him is measured.
+        layer(0)
+        cell('ring')
+        ink(0.8 * k, 1, 1, 'steel')
+        flat(o.x, 0.025, o.z, 0.85 + 0.12 * sin(clock * 6), clock * 0.5)
+        if (random() < dtLast * 14) {
+          place(random() * tau, 0.8, 0.2 + 1.6 * random(), root)
+          spawn('glint', root, 0.14 + 0.2 * random(), 0.32, 'steel', 1.6)
+        }
+        break
       case 'dusk':
         // The moon rises behind the fighter, wherever the lens stands.
         root.set(o.x - lens.x * 0.7, o.y + 1.3, o.z - lens.z * 0.7)
@@ -671,7 +762,7 @@ export function effects(stage: Stage) {
       line.iz[l] = at('iz')
       const age = 1 - (b.age + (c.age - b.age) * t) / life,
         speed = b.speed + (c.speed - b.speed) * t
-      line.k[l] = clamp(age) ** 1.2 * clamp((speed - 2.2) / (foot ? 5 : 4))
+      line.k[l] = clamp(age) ** 1.2 * clamp((speed - 2.2) / (foot ? 5 : 4)) * min(1, (count - 1 - l) / 7)
       line.w[l] = (swift ? 0.34 : foot ? 0.24 : 0.17) * (0.25 + 0.75 * clamp(age))
     }
     // A soft sheet of torn air inside the curve, and bright strands along the hand or foot itself.
@@ -723,15 +814,20 @@ export function effects(stage: Stage) {
     }
     if (!move || u > 0.94) {
       tr.move = ''
+      tr.u = 0
       trail(v, tr, false, hue, true, dt)
       return
     }
-    if (move !== tr.move) {
-      tr.move = move
+    const clip = def.moves[move].clip,
+      limb = typeof clip === 'string' ? blow(MOTIONS[clip], u).limb : def.moves[move].limb,
+      was = tr.u
+    tr.u = u
+    // a combination changes the hand or foot, and that one draws its own line
+    if (move + limb !== tr.move || (id === 'veil' && special && u > vanish.from && u < vanish.to)) {
+      tr.move = move + limb
       tr.n = 0
     }
-    const limb = def.moves[move].limb,
-      foot = limb.startsWith('foot')
+    const       foot = limb.startsWith('foot')
     v.socket(limb, center)
     v.socket(foot ? 'hips' : 'chest', tip)
     if (dt > 0) {
@@ -753,9 +849,212 @@ export function effects(stage: Stage) {
       yaw = v.root.rotation.y,
       fx = sin(yaw),
       fz = cos(yaw)
-    if (!connected && u < strike + 0.06) aura(v, min(1, u * 9, (strike + 0.06 - u) * 9), i)
-    shine(center, hueOf[id], 9 * k)
+    // the ninja's smoke stays behind when he goes
+    const until = id === 'veil' ? 0.33 : id === 'flare' ? 0.5 : strike + 0.06
+    if (!connected && u < until) aura(v, min(1, u * 9, (until - u) * 9), i)
+    if (v.root.visible) shine(center, hueOf[id], 9 * k)
     switch (id) {
+      case 'veil': {
+        const cloud = (at: Vec3, n: number, thick = 1) => {
+          root.set(at.x, 0.95, at.z)
+          smoke(root, n, 0.05, 0.045, 0.06, 0.8 * thick, 0.55, 1.15 * thick, 1, 0.35)
+          smoke(at, 3, 0.05, 0.045, 0.06, 0.6 * thick, 0.5, 1.2 * thick, 0.9, 0.2)
+          for (let j = 0; j < 9; j++) shade(fling(spawn('petal', root, 0.045 + 0.05 * random(), 1.5), 1.9, 0.9), 0.6, 0.02, 0.07)
+          dust(at, 12)
+        }
+        if (dt > 0 && was < 0.27 && u >= 0.27) cloud(o, 9)
+        if (dt > 0 && was < 0.47 && u >= 0.47) cloud(o, 4, 0.5) // thin: the kick that follows must be seen
+        if (u > 0.29 && u < 0.6) {
+          // Only the sash is seen: it races half-way round the rival.
+          const far = target?.root.position ?? o,
+            w = clamp((u - 0.3) / 0.19),
+            r = target ? max(0.62, hypot(o.x - far.x, o.z - far.z)) : 0.9,
+            end = target ? Math.atan2(o.z - far.z, o.x - far.x) : 0,
+            head = u < vanish.from ? end : end - PI * (1 - w),
+            long = 2.6 * min(1, w * 3, (0.6 - u) * 9),
+            n = 34
+          for (let pass = 0; pass < 2; pass++) {
+            for (let j = 0; j < n; j++) {
+              const t = j / (n - 1),
+                a = head - long * t
+              line.x[j] = far.x + cos(a) * (r + 0.07 * sin(t * 9 + clock * 15))
+              line.y[j] = 1.12 + 0.2 * sin(t * 7 - clock * 13) * t - 0.25 * t
+              line.z[j] = far.z + sin(a) * (r + 0.07 * sin(t * 9 + clock * 15))
+              line.w[j] = (pass ? 0.13 : 0.24) * (1 - 0.6 * t)
+              line.k[j] = min(1, (1 - t) * 3) * min(1, (0.6 - u) * 12)
+            }
+            layer(pass ? 2 : 1)
+            cell(pass ? 'wisp' : 'stream')
+            ink(1, pass, pass ? 1.9 : 0.35, 'sash')
+            if (!pass) body(0.5, 0.012, 0.05)
+            band(n, -clock * 3, 0.08)
+          }
+          p.set(far.x + cos(head) * r, 1.12, far.z + sin(head) * r)
+          shine(p, 'sash', 8)
+          if (random() < dt * 60) shade(fling(spawn('petal', p, 0.04 + 0.04 * random(), 1.2), 0.9, 0.3), 0.6, 0.02, 0.07)
+          if (random() < dt * 60) smoke(p, 1, 0.05, 0.045, 0.06, 0.5, 0.3, 0.8, 0.4, 0.1)
+        } else if (u >= 0.6) {
+          // the heel cuts through the smoke like a red blade
+          layer(2)
+          cell('flash')
+          ink(0.75 * k, 1, 1.1, 'sash')
+          sprite(center, 0.6, undefined, clock * 4)
+          if (random() < dt * 50) shade(fling(spawn('petal', center, 0.04 + 0.05 * random(), 1.3), 1.5, 0.5), 0.6, 0.02, 0.07)
+        }
+        break
+      }
+      case 'flare': {
+        const { beats = [] } = MOTIONS[clip as string],
+          last = beats[beats.length - 1].hit,
+          grow = clamp((u - last - 0.05) / (strike - last - 0.12)) * min(1, (0.94 - u) * 7)
+        if (limb.startsWith('fist')) {
+          // every straight throws a tongue of fire
+          const near = max(0, ...beats.map((b) => 1 - Math.abs(u - b.hit) / 0.07))
+          layer(2)
+          for (let j = 0; j < 4; j++) {
+            const t = clock * 13 + (j * tau) / 4,
+              l = (0.34 + 0.36 * near) * (0.8 + 0.4 * dice(floor(clock * 14) + j))
+            root.set(center.x + fz * cos(t) * 0.05 + fx * 0.06, center.y + sin(t) * 0.05, center.z - fx * cos(t) * 0.05 + fz * 0.06)
+            tip.set(root.x - fx * l + fz * cos(t) * 0.1, root.y + sin(t) * 0.08 + 0.12 * l, root.z - fz * l - fx * cos(t) * 0.1)
+            ink(0.95 * k, 0.6, 2.1, 'dragon')
+            body(0.06, 0.03, 0.02)
+            cell('flame', clock * 27 + j * 4.7, true)
+            beam(root, tip, 0.28 + 0.16 * near)
+          }
+          cell('dot')
+          ink(0.6 * k, 1, 1.3, 'dragon')
+          sprite(center, 0.55 + 0.7 * near)
+          if (random() < dt * 60) fling(spawn('mote', center, 0.012 + 0.014 * random(), 0.6, 'dragon', 2.4), 1.7, 0.4)
+        }
+        if (grow <= 0) break
+        // The dragon: a long burning body that winds round the kicking leg, with the jaws open at the heel.
+        v.socket(def.moves.special.limb, q)
+        v.socket('hips', center)
+        dirX = q.x - center.x
+        dirY = q.y - center.y
+        dirZ = q.z - center.z
+        const leg = hypot(dirX, dirY, dirZ) || 1,
+          n = 48,
+          long = leg + 2.1 * grow,
+          spot = (s: number, out: T.Vector3) => {
+            // runs back from the heel along the leg, then sinks and swings behind the body
+            const d = s * long,
+              a = d * 5.2 - clock * 12,
+              r = (0.07 + 0.2 * min(1, d * 1.2)) * (0.4 + 0.6 * grow),
+              past = max(0, d - leg)
+            return out.set(
+              q.x - (dirX / leg) * min(d, leg) - fx * past + fz * cos(a) * r,
+              max(0.12, q.y - (dirY / leg) * min(d, leg) + sin(a) * r - 0.12 * past * past + 0.2 * past),
+              q.z - (dirZ / leg) * min(d, leg) - fz * past - fx * cos(a) * r,
+            )
+          }
+        for (let pass = 0; pass < 3; pass++) {
+          for (let j = 0; j < n; j++) {
+            const t = j / (n - 1)
+            spot(t, p)
+            line.x[j] = p.x
+            line.y[j] = p.y
+            line.z[j] = p.z
+            line.w[j] = [0.42, 0.3, 0.12][pass] * (0.25 + 0.75 * (1 - t) ** 0.7) * grow
+            line.k[j] = min(1, (1 - t) * 4) * grow
+          }
+          layer(pass ? 2 : 1)
+          cell(pass === 1 ? 'stream' : 'wisp')
+          ink(pass ? 0.95 : 0.8, pass ? 0.85 : 0.1, [0.5, 1.9, 2.8][pass], 'dragon')
+          if (!pass) body(0.16, 0.025, 0.015)
+          band(n, clock * 4, 0.09)
+        }
+        // mane and back fins of flame
+        layer(2)
+        for (let j = 0; j < 13; j++) {
+          const t = 0.03 + j * 0.07,
+            h = (0.42 - 0.02 * j) * grow * (0.8 + 0.4 * dice(floor(clock * 15) + j))
+          spot(t, root)
+          tip.set(root.x - fx * h * 0.8, root.y + h * 0.85, root.z - fz * h * 0.8)
+          ink(0.9 * grow, 0.55, 2, 'dragon')
+          body(0.06, 0.02, 0.015)
+          cell('flame', clock * 25 + j * 3.7, true)
+          beam(root, tip, h * 0.75)
+        }
+        // skull, jaws, horns and eyes in front of the heel
+        const bite = 0.1 + 0.13 * (0.5 + 0.5 * sin(clock * 9)) * clamp((strike + 0.02 - u) * 12) + 0.03,
+          at = (f: number, h: number, s: number, out: T.Vector3) => out.set(q.x + fx * f * grow + fz * s * grow, q.y + h * grow, q.z + fz * f * grow - fx * s * grow)
+        ink(grow, 0.35, 2.3, 'dragon')
+        body(0.12, 0.03, 0.02)
+        cell('blast', 1.6 + 0.4 * sin(clock * 20))
+        sprite(at(0.02, 0.03, 0, p), 0.56 * grow, undefined, clock * 3)
+        cell('flame', clock * 22, true)
+        for (const s of [-1, 1]) {
+          ink(grow, 0.6, 2.5, 'dragon')
+          body(0.08, 0.02, 0.015)
+          beam(at(-0.02, 0.05, 0.05 * s, root), at(0.52, 0.05 + bite, 0.03 * s, tip), 0.27 * grow, 'y', 1, 0.9, 0.1 * grow)
+          beam(at(-0.02, -0.03, 0.05 * s, root), at(0.42, -0.04 - bite, 0.03 * s, tip), 0.2 * grow, 'y', 1, 0.9, 0.08 * grow)
+          beam(at(0, 0.12, 0.08 * s, root), at(-0.5, 0.46, 0.2 * s, tip), 0.12 * grow, 'y', 1, 0.6, 0.04)
+        }
+        cell('glint')
+        for (const s of [-1, 1]) {
+          ink(grow, 1, 2.4, 'gold')
+          sprite(at(0.16, 0.13, 0.1 * s, p), 0.2 * grow)
+        }
+        cell('dot')
+        ink(0.6 * grow, 1, 1.3, 'dragon')
+        sprite(q, 1.7)
+        shine(q, 'dragon', 17 * grow)
+        if (random() < dt * 120) {
+          spot(random(), root)
+          fling(spawn('mote', root, 0.014 + 0.018 * random(), 0.8, 'dragon', 2.5), 1.3, 0.6)
+        }
+        if (random() < dt * 40) shade(fling(spawn('smoke', q, 0.24, 0.8), 0.4, 0.4), 0.08, 0.06, 0.055, 0.4).grow = 2
+        break
+      }
+      case 'slate': {
+        if (u < parry.to + 0.04) {
+          // the open hand that waits for a strike
+          const w = clamp((u - parry.from) * 14) * clamp((parry.to + 0.04 - u) * 14)
+          v.socket('fistR', center)
+          center.x += fx * 0.12
+          center.z += fz * 0.12
+          layer(2)
+          cell('ring')
+          ink(0.9 * w, 1, 1.4, 'steel')
+          sprite(center, 0.62 + 0.05 * sin(clock * 20))
+          ink(0.6 * w, 1, 1, 'steel')
+          sprite(center, 0.98)
+          cell('dot')
+          ink(0.4 * w, 1, 0.9, 'steel')
+          sprite(center, 0.8)
+        }
+        // Four steel corners close on the rival, turn white and break.
+        const far = target?.root.position,
+          lock = clamp((u - 0.08) / 0.3),
+          break_ = clamp((u - strike) / 0.09),
+          size = 0.78 - 0.44 * lock * lock * (3 - 2 * lock) + 0.9 * break_ - 0.05 * max(0, ...(MOTIONS[clip as string].beats ?? []).map((b) => 1 - Math.abs(u - b.hit) / 0.05)),
+          f = min(1, u * 8) * (1 - break_),
+          roll = (1 - lock) * 1.4 + 0.5 * break_
+        if (f <= 0) break
+        if (far) q.set(far.x, far.y + 1.22, far.z)
+        else q.set(o.x + fx * 1.1, 1.22, o.z + fz * 1.1)
+        // in front of the chest, as the lens sees it
+        lens.subVectors(stage.camera.position, q).normalize()
+        q.addScaledVector(lens, 0.36)
+        layer(2)
+        cell('spark')
+        const mark = (a: number, b: number, out: T.Vector3) => {
+          const c = cos(roll),
+            s = sin(roll)
+          return out.copy(q).addScaledVector(right, (a * c - b * s) * size).addScaledVector(up, (a * s + b * c) * size)
+        }
+        for (const sx of [-1, 1])
+          for (const sy of [-1, 1]) {
+            ink(f, 1, 2.2 + 1.8 * clamp((u - 0.32) * 12), lock >= 1 ? 'white' : 'steel')
+            for (const w of [0.09, 0.26]) {
+              beam(mark(sx * 0.4, sy, root), mark(sx * 1.05, sy, tip), w, 'x')
+              beam(mark(sx, sy * 0.4, root), mark(sx, sy * 1.05, tip), w, 'x')
+            }
+          }
+        if (dt > 0 && was < strike && u >= strike) sparks(q, 16, 'steel', 4, 2, 0.02, 0.4)
+        break
+      }
       case 'dusk': {
         const take = max(0, min(1, (u - 0.25) / 0.23, (0.86 - u) / 0.31)),
           far = target?.root.position,

@@ -11,7 +11,7 @@ import {
   type Difficulty,
 } from '../contract'
 import { ARENAS, FIGHTERS } from '../data'
-import { lanceDistance } from './powers'
+import { flurry, lanceDistance, parry, steps, vanish } from './powers'
 import { brain, neutral } from './cpu'
 
 export const STAR_MIN = 0.72,
@@ -272,7 +272,7 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
         }
         mode(f, 'attack', mov.duration * (move === 'kick' ? 0.84 + 0.34 * power : 1))
         // The lunge covers what is missing to the distance the move was made for.
-        const planted = f.id === 'rime' || f.id === 'brass' || f.id === 'pollen' || f.id === 'dusk'
+        const planted = f.id === 'rime' || f.id === 'brass' || f.id === 'pollen' || f.id === 'dusk' || f.id === 'veil'
         const lunge = move === 'special' ? (planted ? 0 : 0.68) : move === 'dash' ? 1.05 : slot === 'punch' ? 0.21 : star ? 0.61 : 0.32
         // Where the rival will be: still sliding from the last blow, or walking.
         const ahead = d + ((o.vel.x * dx + o.vel.z * dz) / d) * 0.12
@@ -323,9 +323,19 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
         const range = def.moves.special.range
         f.bloom = { x: p.x + Math.sin(f.yaw)*range, z: p.z + Math.cos(f.yaw)*range, age: 0 }
       }
+      if (cast && f.id === 'veil' && h.u > vanish.from && h.u <= vanish.safe) otherSide(f, o, h.u <= vanish.to)
+      const quick = cast && flurry[f.id]
+      if (quick) quick.at.forEach((at, n) => { if (old < at && h.u >= at) tap(f, o, quick.reach, quick.damage, ((quick.at[n + 1] ?? h.hit) - at) * f.modeDuration + 0.06) })
+      if (f.attack !== h) return integrate(f)
       if (h.move !== 'air') {
-        const speed =
-          h.u < h.hit ? (Math.sin((Math.PI * h.u) / h.hit) * h.travel * Math.PI) / (2 * h.hit * f.modeDuration) : 0
+        const ways = cast && steps[f.id]
+        let speed = 0
+        if (ways) {
+          for (const [from, to, want, most] of ways) {
+            if (old <= from && h.u > from) h.travel = Math.max(-0.12, Math.min(most, length(o.pos.x - p.x, o.pos.z - p.z) - want))
+            if (h.u > from && h.u < to) speed = (Math.sin((Math.PI * (h.u - from)) / (to - from)) * h.travel * Math.PI) / (2 * (to - from) * f.modeDuration)
+          }
+        } else if (h.u < h.hit) speed = (Math.sin((Math.PI * h.u) / h.hit) * h.travel * Math.PI) / (2 * h.hit * f.modeDuration)
         v.x = Math.sin(f.yaw) * speed
         v.z = Math.cos(f.yaw) * speed
       }
@@ -351,6 +361,63 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
         events.push({ type: 'land', side: f.side, pos: { ...p } })
       }
     }
+  }
+  /** Out of sight and out of reach, he takes the place behind his rival. */
+  function otherSide(f: F, o: F, turn: boolean) {
+    mem[f.side].inv = state.time + 2 * dt
+    const h = f.attack!,
+      gap = FIGHTERS.veil.moves.special.near
+    if (h.travel !== 1) {
+      h.travel = 1
+      const back = Math.atan2(o.pos.x - f.pos.x, o.pos.z - f.pos.z)
+      // straight behind, or as far round as the ring allows
+      for (const round of [0, 0.7, -0.7, 1.4, -1.4, 2.1, -2.1]) {
+        const x = o.pos.x + Math.sin(back + round) * gap,
+          z = o.pos.z + Math.cos(back + round) * gap
+        if (length(x, z) > r - 0.3 && round !== -2.1) continue
+        f.pos.x = x
+        f.pos.z = z
+        break
+      }
+    }
+    if (turn) f.yaw = Math.atan2(o.pos.x - f.pos.x, o.pos.z - f.pos.z)
+  }
+  /** One quick blow of a combination. It staggers but never ends a round. */
+  function tap(f: F, o: F, reach: number, damage: number, hold: number) {
+    const m = mem[o.side],
+      t = state.time,
+      dx = o.pos.x - f.pos.x,
+      dz = o.pos.z - f.pos.z,
+      d = length(dx, dz) || 1,
+      dir = vec(dx / d, 0, dz / d)
+    if (t < m.inv || !o.hp || o.mode === 'down' || o.mode === 'rising' || o.mode === 'grabbed' || d > reach || o.pos.y > 0.9 ||
+        Math.sin(f.yaw) * dir.x + Math.cos(f.yaw) * dir.z < 0.56) return
+    const pos = vec(o.pos.x - 0.19 * dir.x, o.pos.y + 1.4, o.pos.z - 0.19 * dir.z)
+    if (o.guarding) {
+      if (t - m.guard <= 0.13) {
+        mode(f, 'stun', 0.47)
+        energy(o, 26, events)
+        events.push({ type: 'parry', side: o.side, target: f.side, pos })
+      } else events.push({ type: 'block', side: f.side, target: o.side, slot: 'punch', pos, dir })
+      return
+    }
+    const before = o.hp
+    o.hp = Math.max(1, before - damage)
+    if (before > 25 && o.hp <= 25) events.push({ type: 'lowHealth', side: o.side })
+    energy(o, damage * 1.23, events)
+    if (o.charge >= 0) events.push({ type: 'chargeCancel', side: o.side })
+    f.combo++
+    mem[f.side].comboEnd = t + 0.96
+    o.combo = 0
+    m.chain = 0
+    o.vel.x = dir.x * 1.1
+    o.vel.z = dir.z * 1.1
+    mode(o, 'stun', hold)
+    o.hitDir = dir
+    o.hitKind = 'high'
+    o.hitTurn = f.combo % 2 ? -1 : 1
+    o.hitForce = 0.4
+    events.push({ type: 'hit', side: f.side, target: o.side, slot: 'punch', move: 'cross', kind: 'high', damage: before - o.hp, pos, dir, power: 0.4, star: false, combo: f.combo, counter: false, final: false })
   }
   function bloom(f: F, o: F) {
     const flower = f.bloom
@@ -423,6 +490,15 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
         o.modeTime = shell.hit * o.modeDuration
         o.yaw = Math.atan2(-dx, -dz)
         contact(o, f, true)
+        return
+      }
+      if (o.id === 'slate' && shell?.slot === 'special' && shell.u >= parry.from && shell.u < parry.to && (kind === 'mid' || kind === 'high') && !star) {
+        // The strike is wiped aside, and the answer starts at once.
+        shell.u = parry.to
+        o.modeTime = parry.to * o.modeDuration
+        o.yaw = Math.atan2(-dx, -dz)
+        if (!flower) mode(f, 'stun', 0.62)
+        events.push({ type: 'parry', side: target, target: side, pos: vec(o.pos.x - 0.35 * dir.x, o.pos.y + 1.42, o.pos.z - 0.35 * dir.z) })
         return
       }
       if (kind === 'throw') {

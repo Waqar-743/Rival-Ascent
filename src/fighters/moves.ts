@@ -20,6 +20,19 @@ export interface Motion {
   /** distance and height of the blow, seen from the ground covered so far */
   far: number
   height: number
+  /** quick blows of a combination before its last one */
+  beats?: Blow[]
+}
+export type Blow = Pick<Motion, 'hit' | 'limb' | 'joint' | 'far' | 'height'>
+/** The blow a motion is about to land, or has just landed. */
+export function blow(motion: Motion, u: number): Blow {
+  const { beats } = motion
+  if (beats)
+    for (let i = 0; i < beats.length; i++) {
+      const next = beats[i + 1] ?? motion
+      if (u < beats[i].hit + 0.4 * (next.hit - beats[i].hit)) return beats[i]
+    }
+  return motion
 }
 export const MOTIONS = index as Record<string, Motion>
 const WORDS = 45,

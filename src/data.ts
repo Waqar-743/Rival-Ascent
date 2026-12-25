@@ -50,7 +50,7 @@ export const FIGHTERS: Record<FighterId, FighterDef> = {
       punch: act('punch', 'Lead side kick', 'lead-side-kick', 1.25, 8, 'mid', 0.78),
       cross: act('punch', 'Snap kick', 'front-kick', 1.35, 7, 'mid', 0.78),
       heavy: act('heavy', '360\u00b0 hook kick', 'hook-kick', 1.42, 18, 'high'),
-      kick: act('kick', 'Side kick', 'side-kick', 1.46, 13, 'mid', 0.92),
+      kick: act('kick', 'Side kick', 'side-kick', 1.44, 13, 'mid', 0.96),
       star: act('kick', 'Tornado kick', 'tornado', 1.5, 25, 'high', 0.86),
       low: act('low', 'Axe kick', 'axe-kick', 1.28, 16, 'high', 1.06),
       air: act('kick', 'Falling axe', 'air-axe-kick', 1.35, 13, 'high'),
@@ -80,9 +80,9 @@ export const FIGHTERS: Record<FighterId, FighterDef> = {
       punch: act('punch', 'Twin palms', 'twin-palms', 1.14, 9, 'mid', 0.88),
       cross: act('punch', 'Crane beak', 'backfist', 1.16, 9, 'high', 1.05),
       heavy: act('heavy', 'Butterfly kick', 'butterfly', 1.47, 20, 'high', 0.96),
-      kick: act('kick', 'Flying side kick', 'flying-side-kick', 1.56, 16, 'high'),
+      kick: act('kick', 'Flying side kick', 'flying-side-kick', 1.6, 16, 'high', 0.92),
       star: act('kick', 'Dragon tail', 'twist-kick', 1.56, 28, 'high', 0.86),
-      low: act('low', 'Silk sweep', 'spin-sweep', 1.33, 12, 'low', 0.84),
+      low: act('low', 'Silk sweep', 'spin-sweep', 1.36, 13, 'low', 0.84),
       air: act('kick', 'Falling crane', 'air-side-kick', 1.4, 13, 'high'),
       dash: act('heavy', 'Tornado kick', 'tornado', 1.5, 16, 'high'),
       special: move('special', 'Wind Mirage', 7, 1.37, 0.56, 1.85, 27, 'mid', 'footL'),
@@ -148,8 +148,53 @@ export const FIGHTERS: Record<FighterId, FighterDef> = {
       special: move('special', 'Moon Snare', 5, 0.99, 0.48, 3.85, 19, 'mid', 'fistR'),
     },
   },
+  veil: {
+    id: 'veil', name: 'Veil', style: 'Ninjutsu', tagline: 'Vanish in smoke and kick from the other side. Watch for the red sash.',
+    color: '#e0476f', speed: 2.42, radius: 0.34, stats: { power: 3, speed: 5, reach: 3, guard: 2 }, guardClip: 1, stanceClip: 0,
+    moves: {
+      punch: act('punch', 'Quiet knock', 'body-jab', 1.14, 7, 'mid', 0.98),
+      cross: act('punch', 'Blind corner', 'elbow', 1.12, 7, 'high', 0.92),
+      heavy: act('heavy', 'Shadow heel', 'back-kick', 1.44, 18, 'mid', 0.98),
+      kick: act('kick', 'Door bolt', 'lead-head-kick', 1.42, 14, 'high', 1.04),
+      star: act('kick', 'Nightfall', 'tornado', 1.5, 26, 'high', 0.86),
+      low: act('low', 'Loose thread', 'spin-sweep', 1.33, 12, 'low', 0.88),
+      air: act('kick', 'Falling leaf', 'air-axe-kick', 1.35, 12, 'high'),
+      dash: act('heavy', 'Silent entry', 'flying-side-kick', 1.5, 15, 'high'),
+      special: act('special', 'Other Side', 'other-side', 1.7, 27, 'mid'),
+    },
+  },
+  flare: {
+    id: 'flare', name: 'Flare', style: 'Jeet Kune Do', tagline: 'Catch a step with fast straights and finish with a flying side kick.',
+    color: '#ff5148', speed: 2.24, radius: 0.35, stats: { power: 4, speed: 4, reach: 4, guard: 1 }, guardClip: 1, stanceClip: 0,
+    moves: {
+      punch: act('punch', 'First bell', 'lunge-jab', 1.1, 6, 'high', 1.06),
+      cross: act('punch', 'Second bell', 'reverse-punch', 1.12, 6, 'high', 0.94),
+      heavy: act('heavy', 'Backdraft', 'hook-kick', 1.42, 18, 'high', 0.98),
+      kick: act('kick', 'Switchback', 'lead-side-kick', 1.34, 13, 'mid', 1.18),
+      star: act('kick', 'Double take', 'double-kick', 1.5, 26, 'high', 0.84),
+      low: act('low', 'Speed bump', 'low-kick', 1.3, 12, 'low', 1.12),
+      air: act('kick', 'Rooftop drop', 'air-side-kick', 1.4, 12, 'high'),
+      dash: act('heavy', 'Skip beat', 'flying-front-kick', 1.5, 16, 'high'),
+      special: act('special', 'Red Dragon', 'red-dragon', 1.66, 21, 'mid'),
+    },
+  },
+  slate: {
+    id: 'slate', name: 'Slate', style: 'Krav Maga', tagline: 'Wipe a strike aside and answer it. Sweep or throw to get past his hand.',
+    color: '#c4d2e2', speed: 1.88, radius: 0.37, stats: { power: 4, speed: 2, reach: 3, guard: 5 }, guardClip: 1, stanceClip: 0,
+    moves: {
+      punch: act('punch', 'Receipt', 'jab', 1.08, 8, 'high', 1.16),
+      cross: act('punch', 'Countersign', 'rear-elbow', 1.14, 8, 'high', 0.98),
+      heavy: act('heavy', 'Closing time', 'knee', 1.17, 19, 'mid', 1.18),
+      kick: act('kick', 'Clearance', 'push-kick', 1.34, 13, 'mid', 1.14),
+      star: act('kick', 'Final notice', 'head-kick', 1.44, 27, 'high', 0.92),
+      low: act('low', 'Floor check', 'cut-sweep', 1.32, 13, 'low', 1.04),
+      air: act('kick', 'Overtime', 'air-front-kick', 1.38, 13, 'high'),
+      dash: act('heavy', 'Hard stop', 'shoulder', 1.35, 16, 'mid', 0.98),
+      special: act('special', 'Marked', 'marked', 1.5, 19, 'mid'),
+    },
+  },
 }
-export const FIGHTER_ORDER: FighterId[] = ['ember', 'tide', 'nova', 'basalt', 'kite', 'rime', 'brass', 'pollen', 'dusk']
+export const FIGHTER_ORDER: FighterId[] = ['ember', 'tide', 'nova', 'basalt', 'kite', 'rime', 'brass', 'pollen', 'dusk', 'veil', 'flare', 'slate']
 
 export function ladderRivals(id: FighterId) {
   const start = FIGHTER_ORDER.indexOf(id)

@@ -69,6 +69,21 @@ export function brain(level: Difficulty, random: () => number) {
       i.special = true
       return i
     }
+    // A strike on its way is the best moment for the open hand.
+    if (id === 'slate' && f.energy === 100 && a && a.u < a.hit && !a.star && a.slot !== 'special' && d < 2 &&
+        (incomingKind === 'mid' || incomingKind === 'high') && random() < 0.08 + level * 0.07) {
+      i.special = true
+      return i
+    }
+    if (id === 'veil' && f.energy === 100 && d > 1.3 && d < 4.4 && (b.guarding || b.charge > 0.2 || b.mode === 'free') && random() < 0.05 + level * 0.04) {
+      i.special = true
+      ready = t + 1.2
+      return i
+    }
+    if (id === 'flare' && f.energy === 100 && d > 1.3 && d < 2.35 && b.grounded && b.mode === 'free' && !b.guarding && random() < 0.05 + level * 0.04) {
+      i.special = true
+      return i
+    }
     if (id === 'dusk' && f.energy === 100 && d > 1.75 && d < 3.56 && b.grounded && b.mode === 'free' && !b.guarding) {
       i.special = true
       ready = t + .93

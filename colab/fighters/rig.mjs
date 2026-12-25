@@ -236,7 +236,7 @@ export async function pictures(dir, id, size = [2048, 1024, 1024], q = [58, 52, 
 }
 
 // soles of the old models, needed to carry their hip height over to the new legs
-export const SOLE = { ember: .12, nova: .1, tide: .117, basalt: .13, kite: .1, rime: .1, brass: .12, pollen: .082, dusk: .1 }
+export const SOLE = { ember: .12, nova: .1, tide: .117, basalt: .13, kite: .1, rime: .1, brass: .12, pollen: .082, dusk: .1, veil: .1, flare: .12, slate: .1 }
 if (process.argv[1]?.endsWith('rig.mjs')) {
   const [src, clipDir, out, only] = process.argv.slice(2).filter((a, i, l) => !a.startsWith('--') && !l[i - 1]?.startsWith('--')), look = process.argv.includes('--look') ? process.argv[process.argv.indexOf('--look') + 1] : null
   mkdirSync(out, { recursive: true })

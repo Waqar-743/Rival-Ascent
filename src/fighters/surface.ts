@@ -14,6 +14,9 @@ const alternate: Record<FighterId, { from: number; width: number; to: number; le
   rime: { from: 0.61, width: 0.1, to: 0.37, least: 0.45 }, // blue -> pine
   basalt: { from: 0.975, width: 0.05, to: 0.6, least: 0.75 }, // red -> blue
   brass: { from: 0.02, width: 0.05, to: 0.5, least: 0.7 },
+  veil: { from: 0.97, width: 0.07, to: 0.61, least: 0.55 }, // crimson -> cobalt
+  flare: { from: 0.99, width: 0.045, to: 0.61, least: 0.7 }, // red -> blue
+  slate: { from: 0.6, width: 0.07, to: 0.07, least: 0.16 }, // steel blue -> brown
 }
 /** Things that shine by themselves: eyes are found in the colour picture, molten cracks have a picture of their own. */
 const glow: Partial<Record<FighterId, string>> = {

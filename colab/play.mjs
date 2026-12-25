@@ -19,7 +19,7 @@ console.log(at(), 'the game is loaded')
 await p.evaluate(() => { const s = __game.stage; window.__draw = s.render; s.render = () => {}; if (innerWidth > 640) s.setQuality('high') })
 await p.keyboard.press('Enter')
 const frame = async (name) => { const s = await p.evaluate(() => { __draw(0); return __game.stage.renderer.domElement.toDataURL('image/jpeg', 0.92).split(',')[1] }); shots.push({ name, s }); console.log(at(), 'picture:', name) }
-const cards = [['ember', 'nova', 'shrine'], ['tide', 'kite', 'fuji'], ['nova', 'basalt', 'falls'], ['kite', 'pollen', 'harvest'], ['basalt', 'brass', 'cinder'], ['rime', 'tide', 'floe'], ['brass', 'dusk', 'relay'], ['pollen', 'ember', 'bluff'], ['dusk', 'rime', 'spire']]
+const cards = [['ember', 'nova', 'shrine'], ['tide', 'kite', 'fuji'], ['nova', 'basalt', 'falls'], ['kite', 'pollen', 'harvest'], ['basalt', 'brass', 'cinder'], ['rime', 'tide', 'floe'], ['brass', 'dusk', 'relay'], ['pollen', 'ember', 'bluff'], ['dusk', 'rime', 'spire'], ['veil', 'slate', 'fuji'], ['flare', 'brass', 'falls'], ['slate', 'flare', 'relay']]
 for (const [player, rival, arena] of cards) {
   await p.evaluate((c) => void __game.begin({ mode: 'versus', difficulty: 0, ...c }), { player, rival, arena })
   await p.waitForFunction(() => __game.flow === 'walkout', null, { timeout: 300000, polling: 200 })
@@ -41,7 +41,7 @@ for (const [player, rival, arena] of cards) {
 }
 if (width > 640) for (const { name, s } of shots) writeFileSync(`${out}/${name.split(' ')[0]}.jpg`, Buffer.from(s, 'base64'))
 const W = 640, H = 360
-await sharp({ create: { width: W * 3, height: H * 3, channels: 3, background: '#111' } }).composite(await Promise.all(shots.map(async ({ s }, i) => ({ input: await sharp(Buffer.from(s, 'base64')).resize(W, H).toBuffer(), left: (i % 3) * W, top: Math.floor(i / 3) * H })))).jpeg({ quality: 86 }).toFile(`${out}/sheet.jpg`)
+await sharp({ create: { width: W * 3, height: H * Math.ceil(shots.length / 3), channels: 3, background: '#111' } }).composite(await Promise.all(shots.map(async ({ s }, i) => ({ input: await sharp(Buffer.from(s, 'base64')).resize(W, H).toBuffer(), left: (i % 3) * W, top: Math.floor(i / 3) * H })))).jpeg({ quality: 86 }).toFile(`${out}/sheet.jpg`)
 await b.close()
-console.log(errors.length ? 'PROBLEMS: ' + errors.join(' | ') : 'All nine fighters and places work, no errors.')
+console.log(errors.length ? 'PROBLEMS: ' + errors.join(' | ') : 'All twelve fighters and nine places work, no errors.')
 process.exit(errors.length ? 1 : 0)

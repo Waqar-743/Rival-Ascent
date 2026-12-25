@@ -4,7 +4,7 @@
 2. Click **Runtime → Run all**.
 3. The last step downloads **Rival Ascent 3D.html**. It is one file and works offline.
 
-The notebook tests the fight rules, builds the game and plays a short fight with all nine fighters in all nine arenas.
+The notebook tests the fight rules, builds the game and plays a short fight with all twelve fighters in all nine arenas.
 A normal machine is enough for this. No graphics card is needed.
 
 ## Make the art again

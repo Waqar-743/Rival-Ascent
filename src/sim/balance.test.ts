@@ -6,7 +6,7 @@ import { FIGHTER_ORDER as ids } from '../data'
 import type { Difficulty } from '../contract'
 test('roster and difficulty', () => {
   const count = ids.length
-  assert.equal(count, 9)
+  assert.equal(count, 12)
   const input = neutral(),
     n = Number(process.env.SEEDS || 40)
   let steps = 0,

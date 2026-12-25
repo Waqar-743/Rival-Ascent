@@ -22,6 +22,9 @@ const ramps = {
   star: [2.6, 0.7, 2.1, 2.1],
   white: [1, 1, 1, 1.3],
   moon: [1.12, 1.06, 0.92, 1.35],
+  sash: [0.55, 6.5, 4.2, 1.7],
+  dragon: [0.6, 2.5, 5, 3],
+  steel: [1.9, 1.15, 0.72, 1.7],
 }
 export type Hue = keyof typeof ramps
 const hues = Object.keys(ramps) as Hue[]

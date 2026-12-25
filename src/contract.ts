@@ -8,7 +8,7 @@
  */
 import type * as T from 'three'
 
-export type FighterId = 'ember' | 'tide' | 'nova' | 'basalt' | 'kite' | 'rime' | 'brass' | 'pollen' | 'dusk'
+export type FighterId = 'ember' | 'tide' | 'nova' | 'basalt' | 'kite' | 'rime' | 'brass' | 'pollen' | 'dusk' | 'veil' | 'flare' | 'slate'
 export type ArenaId = 'shrine' | 'fuji' | 'falls' | 'bluff' | 'cinder' | 'relay' | 'spire' | 'floe' | 'harvest'
 export type Quality = 'low' | 'medium' | 'high'
 export type Difficulty = 0 | 1 | 2 | 3 | 4

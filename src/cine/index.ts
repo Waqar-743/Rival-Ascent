@@ -14,6 +14,7 @@ import type {
   MoveSlot,
 } from '../contract'
 import { FIGHTERS } from '../data'
+import { gone } from '../sim/powers'
 import { effects } from './effects'
 import { recorder } from './replay'
 const { PI, sin, cos, max, min, abs, hypot, exp, atan2 } = Math
@@ -27,10 +28,13 @@ const stories: Partial<Record<FighterState['id'], string>> = {
   brass: 'The shrine bell that awoke',
   pollen: 'Keeper of the last seed bank',
   dusk: 'Guide to the moonless roads',
+  veil: 'The scout who switched sides',
+  flare: 'Every rooftop is his dojo',
+  slate: 'One name left on file',
 }
 /** Real seconds the lens spends circling a fighter who gathers a special. */
 const HERO = 1.35
-const stride = { dusk: 1.47, pollen: 1.24, brass: 1.12, rime: 1.35, ember: 1.32, tide: 1.39, nova: 1.25, basalt: 1.48, kite: 1.15 }
+const stride = { dusk: 1.47, pollen: 1.24, brass: 1.12, rime: 1.35, ember: 1.32, tide: 1.39, nova: 1.25, basalt: 1.48, kite: 1.15, veil: 1.32, flare: 1.32, slate: 1.32 }
 type Mode = 'arena' | 'title' | 'walkout' | 'match' | 'select' | 'replay' | 'victory'
 export function createDirector(stage: Stage): Director & { dispose(): void } {
   const { camera: cam, fx } = stage,
@@ -201,6 +205,12 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
       attack.hit = m.hit
     }
     v.update(actor, null, delta)
+  }
+  /** Veil leaves the picture in the middle of his special. thin: how far the body gives way to the lens anyway. */
+  function cloak(v: FighterView, move: MoveKey | null | undefined, u: number, thin = 0) {
+    const k = v.id === 'veil' && move === 'special' ? gone(u) : 0
+    v.root.visible = k < 1
+    v.setVeil(max(k, thin))
   }
   function walk(v: FighterView, s: number, delta: number) {
     const { from, to } = arena.entrance
@@ -447,6 +457,7 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
       0.36,
     )
     vfx.begin(t, quiet)
+    cloak(v, slot, part)
     vfx.limb(v, 0, slot, part, -1, slot === 'star', dt)
   }
   function impact(e: GameEvent) {
@@ -472,8 +483,8 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
       flash = 0.14
       trauma = 0.53
     } else if (e.type === 'specialStart') {
-      pitch = e.id === 'dusk' ? 0.72 : e.id === 'pollen' ? -0.91 : e.id === 'brass' ? 0.89 : e.id === 'rime' ? 0.16 : 0.57
-      orbit = e.id === 'dusk' ? -0.41 : e.id === 'pollen' ? 0.09 : e.id === 'brass' ? -0.23 : e.id === 'rime' ? 0.42 : 0.18
+      pitch = e.id === 'veil' ? 0.68 : e.id === 'flare' ? 0.98 : e.id === 'slate' ? 0.41 : e.id === 'dusk' ? 0.72 : e.id === 'pollen' ? -0.91 : e.id === 'brass' ? 0.89 : e.id === 'rime' ? 0.16 : 0.57
+      orbit = e.id === 'veil' ? -0.33 : e.id === 'flare' ? 0.27 : e.id === 'slate' ? -0.17 : e.id === 'dusk' ? -0.41 : e.id === 'pollen' ? 0.09 : e.id === 'brass' ? -0.23 : e.id === 'rime' ? 0.42 : 0.18
       // The circle starts and ends on the fight camera, so the lens never jumps.
       if (hero > 0) return
       focusSide = e.side
@@ -518,10 +529,11 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
     const height = 1.62 + max(0, span - 2.92) * 0.34 - pitch * push - 0.4 * abs(swing)
     const gather = hero > 0 ? 1 - hero / HERO : 1
     const near = ease(gather / 0.2) * (1 - ease((gather - 0.78) / 0.22))
+    let thin = 0
     if (near > 0) {
       // Full circle round the caster while the clock crawls.
       const caster = views[focusSide].root.position,
-        rival = views[1 - focusSide]
+        other = views[1 - focusSide].root.position
       const turn = angle + 2 * PI * ease(gather) * (focusSide ? -1 : 1)
       const size = views[focusSide].id === 'basalt' ? 3 : 2.72
       point.copy(mid).lerp(caster, near)
@@ -539,15 +551,15 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
       )
       // Movement stays relative to the fight camera, not to the spin.
       yaw = angle
-      const rx = rival.root.position.x - caster.x,
-        rz = rival.root.position.z - caster.z
+      const rx = other.x - caster.x,
+        rz = other.z - caster.z
       const front = (sin(turn) * rx + cos(turn) * rz) / (hypot(rx, rz) || 1)
-      rival.setVeil(near * 0.92 * ease((front - 0.15) / 0.45))
+      thin = near * 0.92 * ease((front - 0.15) / 0.45)
     } else {
       const zoom = quiet ? 0 : 0.075 * punch * punch
       shot(mid, mid.y, angle, height, span * (1 - zoom), fov, 0, 0.22 * push, depth + 1.55)
-      if (views[1 - focusSide].root) views[1 - focusSide].setVeil(0)
     }
+    for (let i = 0; i < 2; i++) cloak(views[i], m.fighters[i].attack?.move, m.fighters[i].attack?.u ?? 0, i === focusSide ? 0 : thin)
     tape.record(m, views)
     vfx.begin(t, quiet)
     const flow =
@@ -619,6 +631,7 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
     for (let i = 0; i < 2; i++) {
       const r = actors[i]
       if (r.bloom.age >= 0) vfx.flower(r.bloom)
+      cloak(views[i], r.move, r.u)
       vfx.limb(views[i], i, r.move, r.u, r.charge, r.star, dt * flow, r.connected, views[1 - i])
     }
     return flow

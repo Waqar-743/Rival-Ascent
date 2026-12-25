@@ -9,7 +9,7 @@ import { unfold } from './skin'
 import { Limb } from './limb'
 import { Strip, type StripData } from './strip'
 import { clamp, ease, mix, point, pulse, floorProbe } from './rig'
-import { MOTIONS, Mover, loadMotions } from './moves'
+import { MOTIONS, Mover, blow, loadMotions } from './moves'
 import ember from './models/ember.glb?url'
 import nova from './models/nova.glb?url'
 import tide from './models/tide.glb?url'
@@ -20,7 +20,10 @@ import rime from './models/rime.glb?url'
 import brass from './models/brass.glb?url'
 import pollen from './models/pollen.glb?url'
 import dusk from './models/dusk.glb?url'
-const urls = { dusk, pollen, brass, rime, ember, nova, tide, basalt, kite }
+import veil from './models/veil.glb?url'
+import flare from './models/flare.glb?url'
+import slate from './models/slate.glb?url'
+const urls = { dusk, pollen, brass, rime, ember, nova, tide, basalt, kite, veil, flare, slate }
 const tau = 2 * Math.PI,
   { sin, cos, abs } = Math
 const sockets: Record<Socket, string> = {
@@ -67,7 +70,10 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     boxer = id === 'ember',
     crane = id === 'kite',
     wave = id === 'tide',
-    nova = id === 'nova'
+    nova = id === 'nova',
+    ninja = id === 'veil',
+    dragon = id === 'flare',
+    agent = id === 'slate'
   /** hip heights were written for the first models; this carries them over to the body's own legs */
   const tall = (y: number) => y * body.k + body.lift
   const { sole } = body
@@ -197,7 +203,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     const shift = sin((phase - 0.02) * tau)
     const strideWidth = dusk ? 0.119 : pollen ? 0.189 : brass ? 0.213 : rime ? 0.1 : big ? 0.255 : wave ? 0.158 : 0.135
     const rise = walkout ? (big ? 0.041 : nova ? 0.016 : 0.024) : 0.026 + 0.032 * sprint
-    const base = dusk ? 0.947 : brass ? 0.78 : big ? 0.939 : wave ? 0.94 : boxer ? 0.919 : 0.896
+    const base = dusk || ninja ? 0.947 : brass ? 0.78 : big ? 0.939 : wave ? 0.94 : boxer || dragon ? 0.919 : 0.896
     hip.position.y =
       mix(
         hip.position.y,
@@ -314,6 +320,21 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
             x = mix(x, 0.065 + s * 0.058, gesture)
             y = mix(y, 1.262 + s * 0.045, gesture)
             z = mix(z, 0.355 - s * 0.038, gesture)
+          } else if (ninja) {
+            // hands low and still, then two fingers rise in front of the mask
+            x = s * mix(0.3, 0.045, gesture)
+            y = mix(0.93, 1.27 + s * 0.055, gesture)
+            z = mix(0.1 - 0.4 * reach, 0.33, gesture)
+          } else if (dragon) {
+            // shakes his hands loose, then a thumb brushes the nose
+            x = s > 0 ? mix(x, 0.05, gesture) : x + 0.03 * sin(clock * 16)
+            y = s > 0 ? mix(y, 1.53, gesture) : y + 0.05 * abs(sin(clock * 16))
+            z = s > 0 ? mix(z, 0.25, gesture) : z
+          } else if (agent) {
+            // one hand sets the cuff of the other
+            x = mix(x, s > 0 ? 0.03 : -0.12, gesture)
+            y = mix(y, s > 0 ? 1.13 : 1.08, gesture)
+            z = mix(z, s > 0 ? 0.33 : 0.3, gesture)
           } else if (crane) {
             x = s * 0.067
             y = 1.02 + s * 0.033
@@ -447,6 +468,8 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
       m = def.moves[a.move],
       motion = MOTIONS[a.clip as string],
       { u, hit } = a,
+      now = blow(motion, u),
+      last = now === motion,
       size = mover.leg
     if (a !== lastAttack) {
       lastAttack = a
@@ -458,24 +481,25 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
       dz = other ? other.pos.z - state.pos.z : 0
     const x = other ? dx * cos(state.yaw) - dz * sin(state.yaw) : 0
     const front = (other ? dx * sin(state.yaw) + dz * cos(state.yaw) : 9) - (other?.id === 'basalt' || other?.id === 'brass' ? 0.19 : 0.13)
-    if (u <= hit) held = front > 0 && front < 2.4 ? clamp(motion.far * size - front, -0.1, 0.36) : 0
+    if (u <= hit) held = last && front > 0 && front < 2.4 ? clamp(motion.far * size - front, -0.1, 0.36) : 0
     mid.x -= motion.side * size * u
-    mid.z -= ground * size + held * ease(u, 0.06, hit) * ease(u, 1, hit + 0.1)
+    mid.z -= ground * size + held * ease(u, motion.beats ? hit - 0.12 : 0.06, hit) * ease(u, 1, hit + 0.1)
     mover.seat(hip, mid, turn)
     top.updateMatrixWorld(true)
-    const s = m.limb.endsWith('R') ? 1 : -1,
-      kick = m.limb.startsWith('foot'),
-      touch = pulse(u, hit - 0.11, hit - 0.012, hit + 0.035, hit + 0.16)
+    const s = now.limb.endsWith('R') ? 1 : -1,
+      kick = now.limb.startsWith('foot'),
+      quick = motion.beats ? 0.55 : 1,
+      touch = pulse(u, now.hit - 0.11 * quick, now.hit - 0.012, now.hit + 0.035 * quick, now.hit + 0.16 * quick)
     const palm = crane || brass || dusk || a.clip === 'twin-palms'
-    if (!kick) for (const { arm, s: n } of sides) if (n === s || a.clip === 'twin-palms') arm.hold(motion.joint ? rest : 1, palm && !motion.joint ? 1.05 : 0, pulse(u, 0.08, hit - 0.05, hit + 0.12, hit + 0.34))
-    if (!touch || motion.joint || front > 2 || m.limb === 'chest') return
+    if (!kick) for (const { arm, s: n } of sides) if (n === s || a.clip === 'twin-palms') arm.hold(now.joint ? rest : 1, palm && !now.joint ? 1.05 : 0, last ? pulse(u, 0.08, hit - 0.05, hit + 0.12, hit + 0.34) : touch)
+    if (!touch || now.joint || front > 2 || now.limb === 'chest') return
     // Near contact the limb reaches for the rival instead of the air the recorded athlete hit.
     const { leg, arm } = sides[s > 0 ? 1 : 0],
       limb = kick ? leg : arm
     if (kick) point(leg.tip, v)
     else arm.end(v)
     const rise = other ? other.pos.y - state.pos.y : 0,
-      [low, high] = m.kind === 'low' ? [0.1, 0.45] : m.kind === 'high' ? [1.26, 1.6] : [0.86, 1.3]
+      [low, high] = m.kind === 'low' ? [0.1, 0.45] : m.kind === 'high' || !last ? [1.26, 1.6] : [0.86, 1.3]
     limb.goal.set(clamp(x, -0.4, 0.4) + 0.3 * clamp(v.x - x, -0.4, 0.4), clamp(v.y, low + rise, high + rise), front - (kick ? 0.07 : 0.03)).sub(v)
     const far = limb.goal.length()
     limb.goal.multiplyScalar(Math.min(1, 0.42 / Math.max(far, 0.001))).add(v)
@@ -671,6 +695,26 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
         x = s * (lost ? 0.22 : taunt ? 0.2 : 0.25 + 0.36 * b)
         y = lost ? (s < 0 ? 0.68 : 1.28) : taunt ? 1.5 + s * 0.11 * swagger : 1.3 + s * 0.59 * b
         z = lost ? 0.34 : taunt ? 0.35 + 0.1 * swagger : 0.14
+      } else if (ninja && !bow && !lost) {
+        // the seal of two hands; in a taunt one hand calls the rival closer
+        x = taunt && s > 0 ? 0.16 : s * mix(0.3, 0.035, b)
+        y = taunt && s > 0 ? 1.3 + 0.07 * swagger : 1.25 + s * 0.06 * b
+        z = taunt && s > 0 ? 0.52 + 0.07 * swagger : 0.31
+      } else if (dragon && !bow && !lost) {
+        if (s > 0) {
+          x = taunt ? 0.12 : 0.36
+          y = taunt ? 1.33 + 0.1 * swagger : 1.3 + 0.84 * b
+          z = taunt ? 0.55 + 0.06 * swagger : 0.3 - 0.18 * b
+        } else {
+          x = taunt ? -0.2 : -0.36
+          y = taunt ? 1.22 : 0.98
+          z = taunt ? 0.26 : 0.12
+        }
+      } else if (agent && !bow && !lost) {
+        // he sets his tie, the other hand rests on the waistcoat
+        x = s > 0 ? (taunt ? 0.12 : 0.02 + 0.012 * sin(t * 7)) : -0.14
+        y = s > 0 ? (taunt ? 1.24 + 0.05 * swagger : 1.36) : 1.02
+        z = s > 0 ? (taunt ? 0.5 : 0.24) : 0.25
       } else if (lost || bow) {
         x = s * (big ? 0.53 : 0.24)
         y = (lost ? 0.52 : 0.88) + 0.11 * s

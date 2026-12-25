@@ -71,6 +71,9 @@ bank.save('Female Warrior Grunts by SkyRae, https://opengameart.org/content/fema
 save('lines',Object.fromEntries(Object.entries(calls).map(([key,[,caption]])=>[key,caption])))
 // Reference the existing sprite offsets. No duplicate audio data.
 Object.assign(groups, {
+  veil: [['kite0_1','kite0'],['kite1_2','kite2_1'],['kite2','kite3'],['kite3','kite1']],
+  flare: [['ember0_2','ember0'],['ember1_1','ember1'],['ember2_1','ember2'],['ember3_1','ember3']],
+  slate: [['basalt1','basalt0'],['basalt2','basalt1_1'],['basalt3','basalt2_1'],['basalt0_1','basalt3_1']],
   dusk: [['kite0','kite1_1'],['kite2_1','kite1'],['kite3_1','kite2'],['kite0_1','kite3']],
   pollen: [['nova0','nova1'],['nova2','nova0_1'],['nova3','nova1_1'],['nova0_1','nova0']],
   brass: [['basalt0_1','basalt1'],['basalt0','basalt2_1'],['basalt1_1','basalt3'],['basalt3_1','basalt2']],

@@ -4,8 +4,8 @@
 # Finished files are copied into the game.
 #   bash colab/run.sh                     all three below
 #   bash colab/run.sh arenas [ids]        the nine places       (about 40 minutes)
-#   bash colab/run.sh fighters [ids]      the nine fighters     (about 6 minutes each with a graphics card, 40 without)
-#   bash colab/run.sh heads               the nine menu portraits (about 7 minutes)
+#   bash colab/run.sh fighters [ids]      the twelve fighters   (about 6 minutes each with a graphics card, 40 without)
+#   bash colab/run.sh heads               the twelve menu portraits (about 9 minutes)
 # FRESH=1 also runs the sky finder again instead of using the masks in data/skies.
 set -o pipefail
 K=$(cd "$(dirname "$0")" && pwd); GAME=$(dirname "$K")
@@ -25,7 +25,7 @@ arenas() {
   find $RA/out/shots -type f -size +0 -exec cp {} "$GAME/src/arena/shots/" \;
 }
 fighters() {
-  local names=$(echo ${1:-ember,nova,tide,kite,dusk,pollen,rime,basalt,brass} | tr , ' ') ids; ids=$(for i in $names; do echo -n "${i}_42,"; done); ids=${ids%,}
+  local names=$(echo ${1:-ember,nova,tide,kite,dusk,pollen,rime,basalt,brass,veil,flare,slate} | tr , ' ') ids; ids=$(for i in $names; do echo -n "${i}_42,"; done); ids=${ids%,}
   [ -d "$GAME/node_modules/sharp" ] || { say "tools of the game"; (cd "$GAME" && npm ci --no-audit --no-fund | tail -1); }
   say "decoders of TRELLIS.2 (MIT)"
   python3 - <<'P'

@@ -91,7 +91,65 @@ test('snare reels in a standing target but respects timing and spacing',()=>{
     assert.equal(miss.a.mode,range<4?'stun':'attack')
   }
 })
+test('the ninja cannot be hit while he is gone and comes back behind his rival, inside the ring',()=>{
+  for(const at of [0,4.6]){
+    const {run,a,b,events}=setup('veil',1.6)
+    a.pos.x=at
+    b.pos.x=at+0.9
+    run(1,{special:true})
+    run(76)
+    assert.equal(a.attack?.slot,'special')
+    // a blow lands on nothing but smoke
+    run(1,{}, {punch:true})
+    run(7)
+    assert.equal(a.hp,100)
+    if(!at) assert.ok(a.pos.x>b.pos.x+0.6)
+    assert.ok(Math.hypot(a.pos.x,a.pos.z)<6)
+    run(90)
+    assert.equal(events.filter(e=>e.type==='hit'&&e.side===0).length,1)
+    assert.ok(b.hp<75)
+  }
+  const step=setup('veil',1.6)
+  step.run(1,{special:true})
+  step.run(110)
+  step.run(1,{}, {dodge:true,y:1})
+  step.run(60)
+  assert.equal(step.b.hp,100)
+})
+test('the red dragon is three straights and a flying kick; a held guard stops them all',()=>{
+  const {run,b,events}=setup('flare',2)
+  run(1,{special:true})
+  run(200)
+  const hits=events.flatMap(e=>e.type==='hit'?[e]:[])
+  assert.deepEqual(hits.map(e=>e.slot),['punch','punch','punch','special'])
+  assert.ok(b.hp<78 && b.hp>66)
+  const guarded=setup('flare',2)
+  guarded.run(1,{special:true},{guard:true})
+  guarded.run(200,{}, {guard:true})
+  assert.equal(guarded.b.hp,94)
+  // the quick blows leave a last bit of health, only the kick can finish
+  const weak=setup('flare',2)
+  weak.b.hp=4
+  weak.run(1,{special:true})
+  weak.run(110)
+  assert.ok(weak.b.hp>=1)
+  weak.run(90)
+  assert.equal(weak.b.hp,0)
+})
+test('the open hand turns a punch aside, but not a sweep',()=>{
+  const {run,a,b,events}=setup('slate',1)
+  run(1,{special:true})
+  run(1,{}, {punch:true})
+  run(160)
+  assert.equal(a.hp,100)
+  assert.ok(events.some(e=>e.type==='parry'&&e.side===0))
+  assert.ok(b.hp<80)
+  const low=setup('slate',1,'kite')
+  low.run(1,{special:true},{low:true})
+  low.run(100)
+  assert.ok(low.a.hp<100)
+})
 test('every ladder is four different opponents and the cast rotates through every rung',()=>{
   for(const id of FIGHTER_ORDER) assert.equal(new Set([id,...ladderRivals(id)]).size,5)
-  for(let i=0;i<4;i++) assert.equal(new Set(FIGHTER_ORDER.map(id=>ladderRivals(id)[i])).size,9)
+  for(let i=0;i<4;i++) assert.equal(new Set(FIGHTER_ORDER.map(id=>ladderRivals(id)[i])).size,12)
 })

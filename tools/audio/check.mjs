@@ -20,7 +20,7 @@ for(const id of ['ember','tide','basalt','kite','nova']){
     }
   }
 }
-for(const id of ['brass','pollen','rime','dusk']){
+for(const id of ['brass','pollen','rime','dusk','veil','flare','slate']){
   assert.equal(roles[id].length,4)
   for(const pool of roles[id]){
     assert(new Set(pool).size>=2)

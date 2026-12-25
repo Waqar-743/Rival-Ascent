@@ -30,7 +30,7 @@ export const sprite = `<svg width="0" height="0" style="position:absolute" aria-
 export const icon = (id: string) => `<svg class="glyph" aria-hidden="true"><use href="#ra-${id}"/></svg>`
 export function face(id: FighterId) {
   const i = FIGHTER_ORDER.indexOf(id)
-  if (i >= 5) return `<i class="face newcomer" style="background-position:${(i - 5) % 2 * 100}% ${i >= 7 ? 100 : 0}%"></i>`
+  if (i >= 5) return `<i class="face newcomer" style="background-position:${((i - 5) % 4) * 33.333}% ${i >= 9 ? 100 : 0}%"></i>`
   return `<i class="face" style="background-position:${(i % 3) * 50}% ${i > 2 ? 100 : 0}%"></i>`
 }
 export const logo = `<svg class="logo" viewBox="0 0 390 210" role="img" aria-label="Rival Ascent">

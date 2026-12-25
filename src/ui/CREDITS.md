@@ -1,6 +1,6 @@
 # Interface
 
-- The nine fighter portraits and the paper texture were made with OpenAI image generation. They show nobody real.
+- The twelve fighter portraits and the paper texture were made with OpenAI image generation. They show nobody real.
   BiRefNet_lite (MIT) cut out the heads. `node tools/build-ui-art.mjs` puts them on painted colour.
 - The nine arena pictures in `places.webp` are photographs taken inside the game.
 - The lettering, icons and mountain emblem were drawn for this game.

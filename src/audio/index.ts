@@ -350,7 +350,21 @@ export function mixer(offline?: OfflineAudioContext) {
           if (e.slot !== 'punch' || Math.random() < 0.17) grunt(f, 0, 0.34)
           break
         case 'specialStart':
-          if (e.id === 'dusk') {
+          if (e.id === 'veil') {
+            effect('cloth', 0.7, p, 0.84)
+            effect('whoosh', 0.62, p, 0.61)
+            effect('ash', 0.6, p, 0.8)
+            chime(311, 77, 0.05, 0.62, 0.13)
+          } else if (e.id === 'flare') {
+            effect('ember', 0.66, p, 1.22)
+            effect('taiko', 0.6, p, 1.18)
+            for (let i = 0; i < 3; i++) chime(196 + 98 * i, 392 + 147 * i, 0.07 * i, 0.34, 0.075)
+          } else if (e.id === 'slate') {
+            effect('parry', 0.5, p, 1.24)
+            effect('cloth', 0.6, p, 1.1)
+            chime(1174, 1168, 0, 0.5, 0.07)
+            chime(1760, 1752, 0.09, 0.42, 0.05)
+          } else if (e.id === 'dusk') {
             chime(244, 52, 0, 0.73, 0.22)
             chime(488, 93, 0.11, 0.6, 0.14)
             effect('whoosh', 0.66, p, 0.73)

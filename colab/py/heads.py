@@ -1,4 +1,4 @@
-# Cuts the nine heads out of their pictures for the menu portraits.
+# Cuts the twelve heads out of their pictures for the menu portraits.
 #   python heads.py <folder with pictures> <out folder>
 # BiRefNet_lite (MIT) finds the person; the colour of fine hair is separated from the old background.
 import os, sys, glob, time
