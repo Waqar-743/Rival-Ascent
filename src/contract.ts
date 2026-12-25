@@ -16,19 +16,25 @@ export type Side = 0 | 1
 export interface Vec3 { x: number; y: number; z: number }
 
 /* ───────────── moves ───────────── */
+/** What a move counts as: decides sounds, effects and what it does to the rival. */
 export type MoveSlot = 'punch' | 'kick' | 'heavy' | 'low' | 'special'
+/** Every move a fighter owns. cross = second hit of the chain, heavy = its finisher, star = a perfectly timed kick,
+    air = out of a jump, dash = out of a sprint. */
+export type MoveKey = MoveSlot | 'cross' | 'star' | 'air' | 'dash'
 export type HitKind = 'high' | 'mid' | 'low' | 'throw' | 'quake'
 export interface MoveDef {
   slot: MoveSlot
   name: string
-  /** Index into the fighter's GLB animation list. */
-  clip: number
+  /** Name of a recorded move (fighters/moves), or index into the fighter's own GLB animation list. */
+  clip: number | string
   /** Whole move length in seconds at timeScale 1. */
   duration: number
   /** Fraction 0..1 of the clip where the blow lands. */
   hit: number
   /** Reach in metres, centre to centre. */
   range: number
+  /** Centre to centre distance where the blow lands with the limb stretched; the lunge aims for it. */
+  near: number
   damage: number
   kind: HitKind
   /** The limb that lands, for trails and hit sparks. */
@@ -48,7 +54,7 @@ export interface FighterDef {
   /** Body radius for pushing, m. */
   radius: number
   stats: { power: number; speed: number; reach: number; guard: number } // 1..5 for the select screen
-  moves: Record<MoveSlot, MoveDef>
+  moves: Record<MoveKey, MoveDef>
   /** Clip index for the guard and the idle stance. */
   guardClip: number
   stanceClip: number
@@ -87,7 +93,10 @@ export type Mode =
   | 'lose'
 export interface AttackState {
   slot: MoveSlot
-  clip: number
+  move: MoveKey
+  clip: number | string
+  /** Metres of ground the lunge covers until the blow lands. */
+  travel: number
   /** 0..1 progress through the clip. */
   u: number
   hit: number
@@ -121,6 +130,8 @@ export interface FighterState {
   hitDir: Vec3
   hitForce: number
   hitKind: HitKind
+  /** 1 = the blow came round from the right hand side of the attacker, -1 = from the left. */
+  hitTurn: number
   /** Consecutive hits landed. */
   combo: number
   sprinting: boolean
@@ -157,9 +168,9 @@ export type GameEvent =
   | { type: 'jump' | 'land' | 'dodge'; side: Side; pos: Vec3 }
   | { type: 'chargeStart' | 'chargeFull' | 'chargeCancel'; side: Side }
   /** The limb starts to travel. */
-  | { type: 'whoosh'; side: Side; slot: MoveSlot; power: number }
+  | { type: 'whoosh'; side: Side; slot: MoveSlot; move: MoveKey; power: number }
   | { type: 'specialStart'; side: Side; id: FighterId }
-  | { type: 'hit'; side: Side; target: Side; slot: MoveSlot; kind: HitKind; damage: number; pos: Vec3; dir: Vec3; power: number; star: boolean; combo: number; counter: boolean; final: boolean }
+  | { type: 'hit'; side: Side; target: Side; slot: MoveSlot; move: MoveKey; kind: HitKind; damage: number; pos: Vec3; dir: Vec3; power: number; star: boolean; combo: number; counter: boolean; final: boolean }
   | { type: 'block'; side: Side; target: Side; slot: MoveSlot; pos: Vec3; dir: Vec3 }
   | { type: 'parry'; side: Side; target: Side; pos: Vec3 }
   | { type: 'miss'; side: Side; slot: MoveSlot }
@@ -214,7 +225,7 @@ export interface FighterView {
   /** Cinematics only: plays a procedural performance instead of a state. t in seconds. */
   perform(emote: Emote, t: number, dt: number): void
   /** Cinematics only: a raw move clip at u 0..1, blended with the previous pose over ~0.1 s. */
-  pose(clip: number, u: number, dt: number): void
+  pose(clip: number | string, u: number, dt: number): void
   /** World position of a limb, valid after update/perform/pose. */
   socket(name: Socket, out: T.Vector3): T.Vector3
   /** Full pose for replays. */

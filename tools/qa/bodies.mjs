@@ -42,7 +42,7 @@ for (const id of ids.split(',')) {
       else if (name === 'win' || name === 'lose') { s.mode = name; run(75) }
       else if (name === 'bow' || name === 'walkout') { v.root.position.set(0, 0, 0); v.root.rotation.set(0, 0, 0); for (let i = 0; i < 60; i++) v.perform(name, i / 60, 1 / 60) }
       else if (name === 'charge') { s.charge = 0.7; run(30) }
-      else if (at) { const m = def.moves[kind], a = (s.attack = { slot: kind, clip: m.clip, u: 0, hit: m.hit, power: 0.5, star: false, chain: 0, connected: false }); s.mode = 'attack'; const n = Math.round(m.duration * +at * 60); for (let i = 0; i <= n; i++) { a.u = (+at * i) / n; v.update(s, o, 1 / 60) } }
+      else if (at) { const m = def.moves[kind], a = (s.attack = { slot: m.slot, move: kind, clip: m.clip, travel: 0, u: 0, hit: m.hit, power: 0.5, star: false, chain: 0, connected: false }); s.mode = 'attack'; const n = Math.round(m.duration * +at * 60); for (let i = 0; i <= n; i++) { a.u = (+at * i) / n; v.update(s, o, 1 / 60) } }
       r.root.visible = false
       const { stage } = g, { camera, renderer } = stage, c = renderer.domElement, x = s.pos.x, z = s.pos.z, keep = [camera.position.clone(), camera.quaternion.clone(), camera.fov, camera.aspect], shots = []
       Object.assign(stage.fx, { focus: 0, aperture: 0, letterbox: 0, fade: 0, radialBlur: 0, saturation: 0, flash: 0 })

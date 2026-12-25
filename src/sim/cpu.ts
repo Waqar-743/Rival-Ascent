@@ -63,7 +63,7 @@ export function brain(level: Difficulty, random: () => number) {
       if (d < m.low.range && (m.low.kind === 'low' || m.low.kind === 'throw')) i.low = true
       return i
     }
-    const incomingKind = a && FIGHTERS[b.id].moves[a.slot].kind
+    const incomingKind = a && FIGHTERS[b.id].moves[a.move].kind
     if (id === 'brass' && f.energy === 100 && a && a.u < a.hit && !a.star && d < 2 &&
         (incomingKind === 'mid' || incomingKind === 'high') && random() < 0.13 + level * 0.1) {
       i.special = true
@@ -95,7 +95,7 @@ export function brain(level: Difficulty, random: () => number) {
         random() <
         [0.04, 0.22, 0.45, 0.64, 0.82][level] + Math.min(0.16, repeat * 0.06) + (id === 'tide' ? 0.09 : 0)
       ) {
-        const kind = FIGHTERS[b.id].moves[a.slot].kind
+        const kind = FIGHTERS[b.id].moves[a.move].kind
         if (a.star || kind === 'throw' || kind === 'low') {
           i.dodge = true
           i.x = (z / d) * orbit
@@ -108,6 +108,25 @@ export function brain(level: Difficulty, random: () => number) {
         ready = Math.min(ready, think)
         return i
       }
+    }
+    if (!f.grounded) {
+      i.x = x / d
+      i.y = -z / d
+      if (d < 1.75 && random() < 0.4 + level * 0.14) i.punch = true
+      return i
+    }
+    if (f.sprinting && d < 2.3 && t >= ready && random() < 0.3 + level * 0.1) {
+      i.punch = true
+      ready = t + [3.4, 2.7, 2.2, 1.6, 1.1][level]
+      return i
+    }
+    if (d > 1.55 && d < 2.5 && t >= ready && b.mode === 'free' && random() < 0.025 + level * 0.02) {
+      i.jump = true
+      i.x = x / d
+      i.y = -z / d
+      think = t + 0.16
+      ready = t + [3.2, 2.6, 2.1, 1.5, 1][level]
+      return i
     }
     if (id === 'pollen' && f.energy === 100 && d < 1.95 && (b.mode === 'down' || b.guarding)) {
       i.special = true

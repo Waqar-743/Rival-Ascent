@@ -31,7 +31,7 @@ for (const [n, rounds] of cards.entries()) {
         Object.assign(l, { mode: 'stun', modeTime: 0, modeDuration: 2, attack: null, guarding: false, charge: -1 })
         // the blow is thrown for real, so the film has something to show
         const mv = __game.name[w.id].moves.kick
-        Object.assign(w, { mode: 'attack', modeTime: 0, modeDuration: mv.duration, yaw: Math.PI / 2, attack: { slot: 'kick', clip: mv.clip, u: 0, hit: mv.hit, power: 0, star: false, chain: 0, connected: false } })
+        Object.assign(w, { mode: 'attack', modeTime: 0, modeDuration: mv.duration, yaw: Math.PI / 2, attack: { slot: 'kick', move: 'kick', clip: mv.clip, travel: 0, u: 0, hit: mv.hit, power: 0, star: false, chain: 0, connected: false } })
       } else { a.hp = 60; r.hp = how === 'draw' ? 60 : 30; m.phaseTime = 59.95 }
     }, how)
     ok(at + ' film', await wait('replay', 9000), await flow())

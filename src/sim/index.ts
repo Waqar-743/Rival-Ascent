@@ -7,7 +7,7 @@ import {
   type MatchState,
   type Side,
   type GameEvent,
-  type MoveSlot,
+  type MoveKey,
   type Difficulty,
 } from '../contract'
 import { ARENAS, FIGHTERS } from '../data'
@@ -29,7 +29,10 @@ function memory() {
     guard: -1,
     held: false,
     until: 0,
-    key: '' as MoveSlot | 'jump' | 'dodge' | '',
+    key: '' as 'punch' | 'kick' | 'low' | 'special' | 'jump' | 'dodge' | '',
+    /** Last moment of a sprint at speed, and whether this jump was already used for an attack. */
+    ran: -1,
+    leapt: false,
     power: 0,
     followUp: false,
     chain: 0,
@@ -124,6 +127,7 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
     hitDir: vec(),
     hitForce: 0,
     hitKind: 'mid',
+    hitTurn: 1,
     combo: 0,
     sprinting: false,
     bloom: undefined,
@@ -212,9 +216,22 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
       prev?.connected &&
       prev.u > prev.hit + 0.065 &&
       ((prev.slot === 'punch' && (m.key === 'punch' || m.key === 'kick' || i.kickHeld)) ||
-        (prev.slot === 'kick' && m.key === 'special' && f.energy === 100))
+        (prev.slot === 'kick' && prev.move !== 'air' && m.key === 'special' && f.energy === 100))
     if (!prev || (prev.u >= prev.hit && !prev.connected)) m.followUp = false
     if (cancel) mode(f, 'free')
+    if (f.grounded) m.leapt = false
+    if (f.mode === 'free' && !f.grounded && !m.leapt && (m.key === 'punch' || m.key === 'kick' || m.key === 'low')) {
+      const mov = def.moves.air
+      m.key = ''
+      m.leapt = true
+      mode(f, 'attack', mov.duration)
+      f.attack = { slot: mov.slot, move: 'air', clip: mov.clip, travel: 0, u: 0, hit: mov.hit, power: 0, star: false, chain: 0, connected: false }
+      if (Math.sin(f.yaw) * dx + Math.cos(f.yaw) * dz > -0.45 * d) f.yaw = Math.atan2(dx, dz)
+      // a little steering, so a jump that starts too early still arrives
+      const push = Math.max(0, Math.min(1.5, d - mov.near))
+      v.x = v.x * 0.72 + Math.sin(f.yaw) * push
+      v.z = v.z * 0.72 + Math.cos(f.yaw) * push
+    }
     if (f.mode === 'free' && f.grounded) {
       const action = m.key
       m.key = ''
@@ -235,10 +252,13 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
       } else if (action === 'special' && f.energy < 100) events.push({ type: 'notReady', side })
       else if (action) {
         const chain = action === 'punch' && t < m.chainEnd ? m.chain : 0
-        const slot = chain === 2 ? 'heavy' : action,
-          mov = def.moves[slot],
-          power = slot === 'kick' ? m.power : 0,
-          star = power >= STAR_MIN && power <= STAR_MAX
+        const power = action === 'kick' ? m.power : 0,
+          star = power >= STAR_MIN && power <= STAR_MAX,
+          running = t - m.ran < 0.24 && d > 1.1 && (action === 'punch' || (action === 'kick' && power < 0.5))
+        const move: MoveKey = running ? 'dash' : star ? 'star' : chain === 2 ? 'heavy' : chain === 1 ? 'cross' : action,
+          mov = def.moves[move],
+          slot = mov.slot
+        m.ran = -1
         m.chain = slot === 'punch' ? chain + 1 : 0
         m.chainEnd = t + mov.duration + 0.19
         if (m.followUp && chain === 1) {
@@ -250,10 +270,18 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
           f.energy = 0
           events.push({ type: 'specialStart', side, id: f.id })
         }
-        mode(f, 'attack', mov.duration * (slot === 'kick' ? (star ? 0.86 : 0.73 + 0.5 * power) : 1))
-        f.attack = { slot, clip: mov.clip, u: 0, hit: mov.hit, power, star, chain, connected: false }
+        mode(f, 'attack', mov.duration * (move === 'kick' ? 0.84 + 0.34 * power : 1))
+        // The lunge covers what is missing to the distance the move was made for.
+        const planted = f.id === 'rime' || f.id === 'brass' || f.id === 'pollen' || f.id === 'dusk'
+        const lunge = move === 'special' ? (planted ? 0 : 0.68) : move === 'dash' ? 1.05 : slot === 'punch' ? 0.21 : star ? 0.61 : 0.32
+        // Where the rival will be: still sliding from the last blow, or walking.
+        const ahead = d + ((o.vel.x * dx + o.vel.z * dz) / d) * 0.12
+        f.attack = { slot, move, clip: mov.clip, travel: mov.near ? Math.max(-0.16, Math.min(lunge, ahead - mov.near)) : lunge, u: 0, hit: mov.hit, power, star, chain, connected: false }
         const aim = amount > 0.35 ? (x * dx + z * dz) / amount / d : 1
-        if (aim < -0.55) f.yaw = Math.atan2(x, z)
+        if (aim < -0.55) {
+          f.yaw = Math.atan2(x, z)
+          f.attack.travel = lunge
+        }
         else if (Math.sin(f.yaw) * dx + Math.cos(f.yaw) * dz > -0.45 * d) f.yaw = Math.atan2(dx, dz)
         v.x = v.z = 0
       } else if (i.kickHeld && !i.guard) {
@@ -271,6 +299,7 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
       f.guarding = i.guard && f.grounded
       if (f.stamina > 18) m.tired = false
       f.sprinting = i.sprint && !m.tired && amount > 0.15 && f.charge < 0 && !f.guarding && f.grounded
+      if (f.sprinting && length(v.x, v.z) > def.speed * 1.3 && v.x * dx + v.z * dz > 0.4 * d * length(v.x, v.z)) m.ran = t
       const speed = def.speed * (f.guarding ? 0.24 : f.charge >= 0 ? 0.42 : f.sprinting ? 1.94 : 1)
       const ax = x * speed - v.x,
         az = z * speed - v.z,
@@ -288,18 +317,18 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
         old = h.u
       h.u = f.modeTime / f.modeDuration
       if (old < h.hit - 0.16 && h.u >= h.hit - 0.16)
-        events.push({ type: 'whoosh', side, slot: h.slot, power: h.power })
+        events.push({ type: 'whoosh', side, slot: h.slot, move: h.move, power: h.power })
       const cast = h.slot === 'special'
       if (cast && f.id === 'pollen' && old < h.hit && h.u >= h.hit) {
         const range = def.moves.special.range
         f.bloom = { x: p.x + Math.sin(f.yaw)*range, z: p.z + Math.cos(f.yaw)*range, age: 0 }
       }
-      const planted = f.id === 'rime' || f.id === 'brass' || f.id === 'pollen' || f.id === 'dusk'
-      const reach = cast ? (planted ? 0 : 0.68) : h.slot === 'punch' ? 0.21 : h.star ? 0.61 : 0.32
-      const speed =
-        h.u < h.hit ? (Math.sin((Math.PI * h.u) / h.hit) * reach * Math.PI) / (2 * h.hit * f.modeDuration) : 0
-      v.x = Math.sin(f.yaw) * speed
-      v.z = Math.cos(f.yaw) * speed
+      if (h.move !== 'air') {
+        const speed =
+          h.u < h.hit ? (Math.sin((Math.PI * h.u) / h.hit) * h.travel * Math.PI) / (2 * h.hit * f.modeDuration) : 0
+        v.x = Math.sin(f.yaw) * speed
+        v.z = Math.cos(f.yaw) * speed
+      }
     } else if (f.mode !== 'dodge' || f.modeTime > 0.16) {
       v.x *= 0.935
       v.z *= 0.935
@@ -318,6 +347,7 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
       if (p.y <= 0) {
         p.y = v.y = 0
         f.grounded = true
+        if (f.attack?.move === 'air') mode(f, 'free')
         events.push({ type: 'land', side: f.side, pos: { ...p } })
       }
     }
@@ -335,7 +365,7 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
     }
   }
   function contact(f: F, o: F, reflected = false, flower = false) {
-    const h = flower ? { slot: 'special' as const, star: false, power: 0, connected: false, u: 1, hit: 1 } : f.attack
+    const h = flower ? { slot: 'special' as const, move: 'special' as const, star: false, power: 0, connected: false, u: 1, hit: 1 } : f.attack
     if (!flower && f.id === 'pollen' && h?.slot === 'special') return
     if (f.id === 'brass' && h?.slot === 'special' && !reflected) return
     const lance = h?.slot === 'special' && f.id === 'rime'
@@ -344,7 +374,7 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
     const side = f.side,
       target = o.side,
       { slot, star } = h,
-      mov = FIGHTERS[f.id].moves[slot],
+      mov = FIGHTERS[f.id].moves[h.move],
       { kind } = mov,
       t = state.time,
       m = mem[target]
@@ -425,7 +455,7 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
           ? 0
           : 2
       : Math.round(
-          (mov.damage + (star ? 12 : h.power * 5)) *
+          (mov.damage + (star ? 0 : h.power * 5)) *
             (counter ? 1.16 : 1) *
             Math.max(0.52, 1 - f.combo * 0.1) *
             (guard ? 0.55 : 1),
@@ -452,12 +482,14 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
     mode(o, down ? 'down' : 'stun', down ? 0.83 : pull ? 0.68 : slot === 'punch' ? 0.235 : 0.32)
     o.hitDir = dir
     o.hitKind = kind
+    o.hitTurn = mov.limb.endsWith('L') ? 1 : -1
     o.hitForce = Math.min(1, damage / 26)
     events.push({
       type: 'hit',
       side,
       target,
       slot,
+      move: h.move,
       kind,
       damage,
       pos,

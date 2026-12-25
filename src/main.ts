@@ -266,7 +266,7 @@ function onEvent(e: GameEvent) {
   ui.event(e, match!.state)
   if (e.type === 'hit') {
     excitement = Math.min(1, excitement + 0.08 + e.damage / 120)
-    if (e.final) finisher = FIGHTERS[config!.fighters[e.side]].moves[e.slot].name
+    if (e.final) finisher = FIGHTERS[config!.fighters[e.side]].moves[e.move].name
     if (e.side === 0) {
       stats.damage += e.damage
       stats.bestCombo = Math.max(stats.bestCombo, e.combo)

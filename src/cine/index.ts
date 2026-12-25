@@ -10,6 +10,7 @@ import type {
   Stage,
   Vec3,
   Side,
+  MoveKey,
   MoveSlot,
 } from '../contract'
 import { FIGHTERS } from '../data'
@@ -46,7 +47,9 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
   const attack = {
     slot: 'kick' as MoveSlot,
     u: 0,
-    clip: 0,
+    clip: 0 as number | string,
+    move: 'kick' as MoveKey,
+    travel: 0,
     hit: 0,
     power: 0,
     chain: 0,
@@ -71,6 +74,7 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
     grounded: true,
     hitDir: new T.Vector3(),
     hitKind: 'mid',
+    hitTurn: 1,
     hitForce: 0,
     combo: 0,
     sprinting: false,
@@ -181,7 +185,7 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
     v.root.position.set(x, 0, z)
     v.root.rotation.set(0, angle, 0)
   }
-  function act(v: FighterView, slot: MoveSlot | null, u: number, delta: number) {
+  function act(v: FighterView, slot: MoveKey | null, u: number, delta: number) {
     actor.id = v.id
     actor.yaw = v.root.rotation.y
     actor.pos = v.root.position
@@ -189,7 +193,8 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
     actor.attack = slot ? attack : null
     if (slot) {
       const m = FIGHTERS[v.id].moves[slot]
-      attack.slot = slot
+      attack.slot = m.slot
+      attack.move = slot
       attack.u = u
       attack.clip = m.clip
       attack.hit = m.hit

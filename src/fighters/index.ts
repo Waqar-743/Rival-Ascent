@@ -9,6 +9,7 @@ import { unfold } from './skin'
 import { Limb } from './limb'
 import { Strip, type StripData } from './strip'
 import { clamp, ease, mix, point, pulse, floorProbe } from './rig'
+import { MOTIONS, Mover, loadMotions } from './moves'
 import ember from './models/ember.glb?url'
 import nova from './models/nova.glb?url'
 import tide from './models/tide.glb?url'
@@ -33,7 +34,7 @@ const sockets: Record<Socket, string> = {
 }
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
 export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Promise<FighterView> {
-  const bytes = await loadBytes(urls[id])
+  const [bytes] = await Promise.all([loadBytes(urls[id]), loadMotions()])
   const { scene, animations } = await loader.parseAsync(bytes.buffer, '')
   const root = new T.Group()
   root.name = id
@@ -89,6 +90,10 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
   }))
   const strips = (body.strips ?? []).map((s) => new Strip(s, byName, [-1, 1].map((n) => [byName['Thigh' + n], byName['Shin' + n]] as [T.Bone, T.Bone])))
   const floor = floorProbe(mesh)
+  const mover = new Mover(byName, body.hinge, body.sole),
+    mid = new T.Vector3()
+  /** Parts a recorded move does not steer go back to the way they were modelled. */
+  const loose = bones.filter((b) => !/^(Hips|Spine|Chest|Head|(Arm|Fore|Thigh|Shin|Foot)-?1)$/.test(b.name)).map((b) => ({ b, p: b.position.clone(), q: b.quaternion.clone() }))
   const nodes = [root, ...bones]
   const from = new Float32Array(nodes.length * 7)
   const v = new T.Vector3(),
@@ -124,15 +129,24 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     }
     root.updateMatrixWorld(true)
   }
-  function begin(key: string | number, clip: number, u: number, dt: number) {
+  function begin(key: string | number, clip: number | string, u: number, dt: number) {
     if (last !== key) {
-      age = last === '' ? 1 : 0
+      age = last === '' ? 1 : /^(stun|down)/.test(String(key)) ? 0.026 : 0
       capture(from)
       last = key
       sides[0].planted = sides[1].planted = false
     }
     clock += dt
     age += dt
+    if (typeof clip === 'string') {
+      for (const { b, p, q } of loose) {
+        b.position.copy(p)
+        b.quaternion.copy(q)
+      }
+      mover.pose(MOTIONS[clip], u, mid)
+      scene.matrixWorld.identity()
+      return
+    }
     const list = tracks[clip],
       t = clamp(u) * animations[clip].duration
     for (let i = 0; i < list.length; i++) {
@@ -335,7 +349,8 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
   let lastAttack: FighterState['attack'] = null
   function strike(state: FighterState, other: FighterState | null) {
     const a = state.attack!,
-      m = def.moves[a.slot],
+      m = def.moves[a.move],
+      clip = a.clip as number,
       u = a.u
     if (a !== lastAttack) {
       lungeStart.copy(state.pos)
@@ -343,15 +358,15 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     }
     const travel = (rime || brass || pollen || dusk) && a.slot !== 'special'
       ? clamp((state.pos.x-lungeStart.x)*sin(state.yaw) + (state.pos.z-lungeStart.z)*cos(state.yaw), 0, 0.62) : 0
-    const second = wave && a.clip === 1 && u > 0.39
+    const second = wave && clip === 1 && u > 0.39
     const hit = second ? 0.575 : a.hit
     const drive = pulse(u, hit - 0.19, hit - 0.015, hit + 0.025, hit + 0.21 + 0.055 * a.power)
     const coil = pulse(u, 0.01, hit - 0.11, hit + 0.105, 0.96)
     const kick = m.limb.startsWith('foot')
-    const s = second || (boxer && a.clip === 2) ? -1 : m.limb.endsWith('R') ? 1 : -1
+    const s = second || (boxer && clip === 2) ? -1 : m.limb.endsWith('R') ? 1 : -1
     const sweep = m.kind === 'low',
-      aerial = (crane && a.clip >= 3) || (nova && a.clip >= 5)
-    const spin = !!turn && a.clip >= 4
+      aerial = (crane && clip >= 3) || (nova && clip >= 5)
+    const spin = !!turn && clip >= 4
     const dx = other ? other.pos.x - state.pos.x : 0,
       dz = other ? other.pos.z - state.pos.z : 0
     const x = other ? dx * cos(state.yaw) - dz * sin(state.yaw) : 0
@@ -378,9 +393,9 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     for (let i = 0; i < 2; i++) {
       const { s: n, leg, arm } = sides[i]
       if (kick && n === s) {
-        const sideKick = pollen || (nova && a.clip === 2) || a.clip === 5 || sweep || crane
+        const sideKick = pollen || (nova && clip === 2) || clip === 5 || sweep || crane
         const arc = sideKick ? 0.46 * clamp((u - hit) * 6, -1, 1) : 0
-        const axe = nova && a.clip === 3
+        const axe = nova && clip === 3
         leg.goal.set(
           clamp(x, -0.53, 0.53) + arc,
           axe ? mix(1.62 + height, targetY, ease(u, hit - 0.05, hit + 0.13)) : targetY,
@@ -392,7 +407,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
           leg.solve(k)
           leg.orient(axe ? -1.56 : -1.14, n * 0.13, sideKick ? n * 1.04 : 0, k)
         }
-      } else if (!aerial && !spin && !(big && a.clip === 7)) {
+      } else if (!aerial && !spin && !(big && clip === 7)) {
         const pivot = kick ? coil * (sweep ? 0.82 : 0.64) : 0.24 * drive
         // On a lunge, keep the lead sole in world space through contact.
         // The trailing foot steps under the pelvis before the leg extends.
@@ -403,13 +418,13 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
       // Keep both hands on the lifted opponent until the slam releases them.
       const grip = m.kind === 'throw' && a.connected ? ease(u, 0.76, 0.68) : drive
       if (punch && grip > 0 && (s === n || crane || m.kind === 'throw')) {
-        const hook = boxer && a.clip === 3
+        const hook = boxer && clip === 3
         const tx = clamp(x, -0.43, 0.43) + n * (crane ? 0.11 : m.kind === 'throw' ? 0.28 : 0.034)
         hand(
           arm,
           n,
           tx,
-          targetY + (wave && a.clip === 2 ? 0.25 * sin((u - hit) * 10) : 0),
+          targetY + (wave && clip === 2 ? 0.25 * sin((u - hit) * 10) : 0),
           clamp(z - 0.1 - body.hand * 0.5, 0.39, 1.18),
           grip,
           hook ? 2.9 : 0.62,
@@ -418,6 +433,57 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
         arm.hold(m.kind === 'throw' ? 0.1 : hook ? 0.35 : 1, crane ? 1.05 : 0, grip)
       }
     }
+  }
+  /** Way the body was knocked since the blow, seen from the body, and where it stood. */
+  const shove = new T.Vector3(),
+    stood = new T.Vector3()
+  let blows = 0,
+    lastTime = 0,
+    shiver = 0
+  /** How far the body stays back because the rival stands closer than the move was made for. */
+  let held = 0
+  function recorded(state: FighterState, other: FighterState | null) {
+    const a = state.attack!,
+      m = def.moves[a.move],
+      motion = MOTIONS[a.clip as string],
+      { u, hit } = a,
+      size = mover.leg
+    if (a !== lastAttack) {
+      lastAttack = a
+      held = 0
+    }
+    // The simulation covers the ground of a lunge. What is left is the body swaying over its feet.
+    const ground = u < hit ? (motion.step * (1 - cos((Math.PI * u) / hit))) / 2 : mix(motion.step, motion.end, ease(u, hit, 1))
+    const dx = other ? other.pos.x - state.pos.x : 0,
+      dz = other ? other.pos.z - state.pos.z : 0
+    const x = other ? dx * cos(state.yaw) - dz * sin(state.yaw) : 0
+    const front = (other ? dx * sin(state.yaw) + dz * cos(state.yaw) : 9) - (other?.id === 'basalt' || other?.id === 'brass' ? 0.19 : 0.13)
+    if (u <= hit) held = front > 0 && front < 2.4 ? clamp(motion.far * size - front, -0.1, 0.36) : 0
+    mid.x -= motion.side * size * u
+    mid.z -= ground * size + held * ease(u, 0.06, hit) * ease(u, 1, hit + 0.1)
+    mover.seat(hip, mid, turn)
+    top.updateMatrixWorld(true)
+    const s = m.limb.endsWith('R') ? 1 : -1,
+      kick = m.limb.startsWith('foot'),
+      touch = pulse(u, hit - 0.11, hit - 0.012, hit + 0.035, hit + 0.16)
+    const palm = crane || brass || dusk || a.clip === 'twin-palms'
+    if (!kick) for (const { arm, s: n } of sides) if (n === s || a.clip === 'twin-palms') arm.hold(motion.joint ? rest : 1, palm && !motion.joint ? 1.05 : 0, pulse(u, 0.08, hit - 0.05, hit + 0.12, hit + 0.34))
+    if (!touch || motion.joint || front > 2 || m.limb === 'chest') return
+    // Near contact the limb reaches for the rival instead of the air the recorded athlete hit.
+    const { leg, arm } = sides[s > 0 ? 1 : 0],
+      limb = kick ? leg : arm
+    if (kick) point(leg.tip, v)
+    else arm.end(v)
+    const rise = other ? other.pos.y - state.pos.y : 0,
+      [low, high] = m.kind === 'low' ? [0.1, 0.45] : m.kind === 'high' ? [1.26, 1.6] : [0.86, 1.3]
+    limb.goal.set(clamp(x, -0.4, 0.4) + 0.3 * clamp(v.x - x, -0.4, 0.4), clamp(v.y, low + rise, high + rise), front - (kick ? 0.07 : 0.03)).sub(v)
+    const far = limb.goal.length()
+    limb.goal.multiplyScalar(Math.min(1, 0.42 / Math.max(far, 0.001))).add(v)
+    // keep the elbow or knee on the side where it is
+    point(limb.upper, limb.pole).add(v).multiplyScalar(-0.5)
+    limb.pole.add(point(limb.lower, v))
+    if (limb.pole.lengthSq() < 0.0009) limb.pole.set(0, kick ? 1 : -1, 0.2)
+    limb.solve(touch)
   }
   function charge(k: number, dt: number, speed: number, dx: number, dz: number) {
     const side = def.moves.kick.limb === 'footR' ? 1 : -1
@@ -437,18 +503,19 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     }
   }
   function hurt(state: FighterState, u: number) {
-    const { mode, hitKind, hitDir, hitForce, modeTime } = state
+    const { mode, hitKind, hitDir, hitForce, hitTurn, modeTime } = state
     const lateral = hitDir.x * cos(state.yaw) - hitDir.z * sin(state.yaw)
     const front = hitDir.x * sin(state.yaw) + hitDir.z * cos(state.yaw)
     const caught = mode === 'grabbed',
       low = hitKind === 'low',
       high = hitKind === 'high'
-    const recoil = caught ? 1 : (0.47 + 0.64 * hitForce) * ease(modeTime, 0, 0.043) * ease(u, 1, 0.28)
-    const twist = (abs(lateral) > 0.13 ? lateral : state.side ? -0.4 : 0.4) * recoil
+    // The blow shows at once: the pose is already bent while both bodies hold still at contact.
+    const recoil = caught ? 1 : (0.66 + 0.6 * hitForce) * mix(0.6, 1, ease(modeTime, 0, 0.05)) * ease(u, 1, 0.34)
+    const twist = (caught ? (abs(lateral) > 0.13 ? lateral : 0.4) : -0.62 * hitTurn) * recoil
     hip.position.y -= recoil * (low ? 0.24 : 0.074)
     hip.position.z -= recoil * 0.095
     spine.rotateZ(twist * 0.39)
-    spine.rotateX(recoil * (caught ? 0.53 : high ? -0.24 : low ? 0.23 : 0.52) * (front > 0.5 ? -1 : 1))
+    spine.rotateX(recoil * (caught ? 0.53 : high ? -0.3 : low ? 0.26 : 0.58) * (front > 0.5 ? -1 : 1))
     if (brass) {
       hip.position.y -= 0.082 * recoil
       head.rotateX(-0.15 * recoil)
@@ -457,13 +524,17 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     if (pollen) spine.rotateY(-0.53 * recoil)
     if (rime) spine.rotateZ(-0.24 * recoil)
     chest.rotateY(0.62 * twist)
-    head.rotateY(0.42 * twist)
-    head.rotateX(recoil * (high ? -0.5 : 0.16))
+    head.rotateY((high ? 0.95 : 0.42) * twist)
+    if (high) head.rotateZ(-0.62 * twist)
+    head.rotateX(recoil * (high ? -0.42 : 0.2))
     top.updateMatrixWorld(true)
     for (let i = 0; i < 2; i++) {
       const { s, leg, arm } = sides[i]
       const buckle = low && s > 0 ? 0.17 * recoil : 0
-      plant(leg, s, s * width, sole + buckle, s * depth - buckle)
+      // Feet stay where they stood and catch up one after the other, the rear one first.
+      const step = caught ? 1 : s < 0 ? ease(u, 0.06, 0.5) : ease(u, 0.34, 0.86),
+        behind = 1 - step
+      plant(leg, s, s * width - shove.x * behind, sole + buckle + (caught ? 0 : sin(step * Math.PI) * Math.min(0.1, shove.length() * 0.42)), s * depth - buckle - shove.z * behind)
       hand(arm, s, s * (big ? 0.55 : 0.39), caught ? 1.12 : high ? 1.33 : 0.99, high ? 0.08 : 0.36, recoil * 0.86)
     }
   }
@@ -641,6 +712,27 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     const { pos, yaw, mode, modeTime, modeDuration, guarding, attack, vel, grounded } = state
     root.position.copy(pos)
     root.rotation.set(0, yaw, 0)
+    const struck = mode === 'stun' || mode === 'down'
+    if (struck && (modeTime < lastTime || (last !== 'stun' + blows && last !== 'down' + blows))) {
+      blows++
+      shiver = 1
+      stood.copy(pos)
+    }
+    lastTime = struck ? modeTime : 1e9
+    if (struck) {
+      const x = pos.x - stood.x,
+        z = pos.z - stood.z
+      shove.set(x * cos(yaw) - z * sin(yaw), 0, x * sin(yaw) + z * cos(yaw)).clampLength(0, 0.55)
+      // While the picture holds, the body trembles from the force.
+      if (dt === 0 && modeTime < 0.07) {
+        const k = 0.03 * shiver * (0.5 + state.hitForce)
+        root.position.x += k * sin(shiver * 95) * cos(yaw)
+        root.position.z -= k * sin(shiver * 95) * sin(yaw)
+        shiver *= 0.87
+      }
+      // A hard kick to the head spins the body once round before it lands.
+      if (mode === 'down' && state.hitKind === 'high' && state.hitForce > 0.62) root.rotation.y -= state.hitTurn * tau * ease(modeTime / modeDuration, 0, 0.52)
+    }
     if (mode === 'lose' && state.hp <= 0) {
       begin('down', 0, 0, dt)
       floorPose(1, false)
@@ -659,9 +751,9 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
       dz = (vel.x * sn + vel.z * c) / Math.max(0.01, speed)
     const charging = state.charge >= 0 && mode === 'free' && !attack
     const key = attack
-      ? attack.clip
+      ? attack.move + attack.clip
       : mode !== 'free'
-        ? mode
+        ? struck ? mode + blows : mode
         : charging
           ? 'load'
           : guarding
@@ -695,7 +787,8 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
       )
     }
     if (!attack) lastAttack = null
-    if (attack) strike(state, other)
+    if (typeof attack?.clip === 'string') recorded(state, other)
+    else if (attack) strike(state, other)
     else if (mode === 'stun' || mode === 'grabbed') hurt(state, u)
     else if (mode === 'down' || mode === 'rising') floorPose(u, mode === 'rising')
     else if (charging) charge(0.18 + 0.82 * ease(state.charge), dt, speed, dx, dz)
@@ -725,10 +818,15 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
       }
       gait(dt, speed, dx, dz, false, guarding)
     }
-    finish(dt, attack ? 0.075 : mode === 'stun' ? 0.043 : 0.124)
+    finish(dt, attack ? (typeof attack.clip === 'string' ? 0.1 : 0.075) : mode === 'stun' ? 0.043 : 0.124)
   }
-  function pose(clip: number, u: number, dt: number) {
-    begin(clip + 20, clip, u, dt)
+  function pose(clip: number | string, u: number, dt: number) {
+    begin('pose' + clip, clip, u, dt)
+    if (typeof clip === 'string') {
+      mid.x -= MOTIONS[clip].side * mover.leg * u
+      mid.z -= MOTIONS[clip].end * mover.leg * u
+      mover.seat(hip, mid, turn)
+    }
     finish(dt, 0.1)
   }
   function socket(name: Socket, out: T.Vector3) {
