@@ -67,16 +67,16 @@
 }
 .deck .keys,.deck .joystick{position:absolute;bottom:.12em}
 .deck .keys{left:.1em}
-.deck .joystick{right:.1em;width:3.1em;height:3.1em}
+.deck .joystick{right:.1em;width:3.1em;height:3.1em;font-size:calc(1em*var(--s,1))}
 .deck.swap .keys{left:auto;right:.1em}
 .deck.swap .joystick{right:auto;left:.1em}
 .deck .keys>div{display:flex;align-items:center;gap:.24em;margin-top:.17em}
 .deck .keys>div:nth-child(2){margin-left:.3em}
 .deck .keys>div:nth-child(3){margin-left:.02em}
 .ra .deck button{pointer-events:auto;touch-action:none}
-.deck .act{font-size:.9em}
-.deck .act:is(.punch,.kick){font-size:1.04em}
-.deck [data-code=Space]{font-size:1em}
+.deck .act{font-size:calc(.9em*var(--s,1))}
+.deck .act:is(.punch,.kick){font-size:calc(1.04em*var(--s,1))}
+.deck [data-code=Space]{font-size:calc(1em*var(--s,1))}
 .deck .joystick:before{
  content:'';position:absolute;inset:0;border-radius:50%;
  background:radial-gradient(circle,#14151c 56%,#3a3c49 58%,#22242d 97%);
@@ -106,6 +106,35 @@
 .ra .deck .keep.on{background:var(--lime);color:var(--ink)}
 .ra .deck .keep.on:before{background:var(--ink)}
 .deck.swap .keep{right:auto;left:0}
+.deck .joystick.flat:before{display:none}
+.deck .joystick.flat .dpad{position:absolute;inset:0;width:auto;height:auto;cursor:pointer;pointer-events:auto}
+
+/* ── arrows instead of the stick: one plate, so a thumb can slide from one to the next ── */
+.ra .dpad{position:relative;width:3em;height:3em;touch-action:none;pointer-events:auto}
+.ra .dpad em{
+ position:absolute;display:grid;place-items:center;width:1.04em;height:1.04em;padding:0;font-size:1em;border-radius:.27em;pointer-events:none;transform:none;clip-path:none;
+ background:radial-gradient(ellipse 70% 34% at 50% 14%,#ffffff55,#fff0 100%),linear-gradient(#474a5a,#20222c);
+ box-shadow:inset 0 0 0 .022em #ffffff40,0 0 0 .045em #14151c,0 0 0 .072em #8d8a86,0 .09em 0 .06em #0c0d12,0 .15em .13em .05em #0008
+}
+.dpad em svg{display:block;width:.46em;fill:#fff5df}
+.dpad .up{left:.98em;top:0}.dpad .down{left:.98em;bottom:0}
+.dpad .left{left:0;top:.98em}.dpad .right{right:0;top:.98em}
+.dpad .down svg{rotate:180deg}.dpad .left svg{rotate:-90deg}.dpad .right svg{rotate:90deg}
+.ra .dpad em b{position:absolute;right:.32em;bottom:.2em;font:400 .24em/1 Anton,sans-serif;color:#fff5dfb0}
+.ra .dpad[data-way*=u] .up,.ra .dpad[data-way*=d] .down,.ra .dpad[data-way*=l] .left,.ra .dpad[data-way*=r] .right{
+ background:radial-gradient(ellipse 70% 34% at 50% 14%,#ffffffb0,#fff0 100%),linear-gradient(#e9ff66,#a9c91c);translate:0 .05em
+}
+.dpad[data-way*=u] .up svg,.dpad[data-way*=d] .down svg,.dpad[data-way*=l] .left svg,.dpad[data-way*=r] .right svg{fill:#14151c}
+
+/* ── own places: the middle of the button and its size come from the layout of the player ── */
+.deck.own{inset:env(safe-area-inset-top) max(1.6%,env(safe-area-inset-right)) max(2%,env(safe-area-inset-bottom)) max(1.6%,env(safe-area-inset-left))}
+.deck.own .keys,.deck.own .keys>div{display:contents}
+.ra .own .placed.placed{position:absolute;inset:auto;left:var(--px);top:var(--py)}
+.ra .own .act.placed{margin:-.5em 0 0 -.5em}
+.ra .own .stick.placed{margin:-1.3em 0 0 -1.3em}
+.ra .own .dpad.placed{margin:-1.5em 0 0 -1.5em}
+.ra .own .joystick.placed{margin:-1.55em 0 0 -1.55em}
+.ra .deck.own .stop{left:50%;bottom:1vh;translate:-50% 0}
 
 /* ── phone and tablet: thumbs. Written for "stick left, buttons right"; .mirror turns it round ── */
 .touch{
@@ -113,19 +142,21 @@
  inset:env(safe-area-inset-top) max(1.6%,env(safe-area-inset-right)) max(3.2%,env(safe-area-inset-bottom)) max(1.6%,env(safe-area-inset-left));
  --u:clamp(44px,13.4vh,96px);font-size:var(--u)
 }
-.touch.mirror,.touch.mirror :is(.act,.stick){direction:rtl}
-.touch.mirror :is(.act,.stick)>*{direction:ltr}
-.ra .touch .act{position:absolute;pointer-events:auto;opacity:.9;bottom:var(--y);inset-inline-end:var(--x);font-size:calc(var(--u)*.96)}
+.touch.mirror,.touch.mirror :is(.act,.stick,.dpad){direction:rtl}
+.touch.mirror :is(.act,.stick,.dpad)>*{direction:ltr}
+.ra .touch .act{position:absolute;pointer-events:auto;opacity:.9;bottom:var(--y);inset-inline-end:var(--x);font-size:calc(var(--u)*.96*var(--s,1))}
 /* a little more room for the thumb than the eye sees */
 .touch .act:after{content:'';position:absolute;inset:-.09em;border-radius:50%}
-.ra .touch .kick{--x:.15em;--y:.15em;font-size:calc(var(--u)*1.46)}
-.ra .touch .punch{--x:1.7em;--y:.21em;font-size:calc(var(--u)*1.13)}
-.ra .touch .special{--x:.21em;--y:1.7em;font-size:calc(var(--u)*1.13)}
+.ra .touch .kick{--x:.15em;--y:.15em;font-size:calc(var(--u)*1.46*var(--s,1))}
+.ra .touch .punch{--x:1.7em;--y:.21em;font-size:calc(var(--u)*1.13*var(--s,1))}
+.ra .touch .special{--x:.21em;--y:1.7em;font-size:calc(var(--u)*1.13*var(--s,1))}
 .ra .touch .dodge{--x:1.6em;--y:1.53em}
 .ra .touch .low{--x:3.38em;--y:.15em}
 .ra .touch .guard{--x:2.88em;--y:1.42em}
 .ra .touch .jump{--x:1.44em;--y:2.76em}
-.ra .touch .stick{position:absolute;inset-inline-start:.24em;bottom:.24em;width:2.6em;height:2.6em;opacity:.92}
+.ra .touch .stick{position:absolute;inset-inline-start:.24em;bottom:.24em;width:2.6em;height:2.6em;opacity:.92;font-size:calc(var(--u)*var(--s,1))}
+.ra .touch .dpad{position:absolute;inset-inline-start:.2em;bottom:.2em;opacity:.94;font-size:calc(var(--u)*var(--s,1))}
+.touch .dpad:before{content:'';position:absolute;inset:-.45em}
 .touch .stick:before{content:'';position:absolute;inset:-.5em;border-radius:50%}
 /* the charge box stays clear of the jump button */
 .ra .match:has(.touch) .side:not(.cpu) .charge{top:calc(100% + 14vh)}

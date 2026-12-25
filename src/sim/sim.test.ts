@@ -207,6 +207,18 @@ test('every fighter has a turning kick on the ground and a kick in the air', () 
   }
 })
 
+test('arrows on the screen run only when they are told to', () => {
+  let t = 0
+  const input = createInput({ performance: { now: () => t }, navigator: {}, addEventListener() {} } as unknown as Window)
+  input.touch.stick(1, 0, false, 0, false)
+  t = 900
+  assert.equal(input.read(0).sprint, false)
+  input.touch.stick(1, 0, false, 0, true)
+  assert.equal(input.read(0).sprint, true)
+  input.touch.stick(0, 0, false, 0, false)
+  assert.equal(input.read(0).sprint, false)
+})
+
 test('touch sprint requires sustained extension and resets on release or clear', () => {
   let t = 0
   const input = createInput({

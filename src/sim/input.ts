@@ -172,12 +172,12 @@ export function createInput(target: Window): InputSource & { versus: boolean } {
     held(code) { return players[0].held.has(code) },
     uses(side) { return via[side] },
     touch: {
-      stick(x, y, mouse, side = 0) {
+      stick(x, y, mouse, side = 0, run) {
         const p = players[side]
         if (x || y) use(side, mouse ? 'keyboard' : 'touch')
-        const magnitude = Math.hypot(x, y)
+        const magnitude = run === undefined ? Math.hypot(x, y) : 0
         const time = now()
-        if (magnitude < 0.85) p.run = false
+        if (magnitude < 0.85) p.run = !!run
         else if (time - p.since >= 250) p.run = true
         p.since = magnitude >= 0.97 ? Math.min(time, p.since) : Infinity
         p.sx = x

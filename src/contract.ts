@@ -204,7 +204,7 @@ export interface InputSource {
   /** Physical keyboard state for on-screen feedback. */
   held?(code: string): boolean
   /** The touch layer in the UI writes here. Buttons are 'down' until 'up'. */
-  touch: { stick(x: number, y: number, mouse?: boolean, side?: Side): void; button(name: 'punch' | 'kick' | 'low' | 'special' | 'guard' | 'dodge' | 'jump' | 'sprint', down: boolean, mouseCode?: string, time?: number, side?: Side): void }
+  touch: { /** run: known from arrows, which cannot be pushed further like a stick */ stick(x: number, y: number, mouse?: boolean, side?: Side, run?: boolean): void; button(name: 'punch' | 'kick' | 'low' | 'special' | 'guard' | 'dodge' | 'jump' | 'sprint', down: boolean, mouseCode?: string, time?: number, side?: Side): void }
   /** What this player used last. */
   uses?(player: Side): InputSource['device']
   /** Last device used, for prompt glyphs. */
@@ -330,6 +330,10 @@ export interface Settings {
   reducedMotion: boolean
   leftHanded: boolean
   onScreen?: boolean
+  /** Walking on the screen: a round stick or four arrows. */
+  walk?: 'stick' | 'arrows'
+  /** Own places of the on-screen buttons, see ui/layout.ts. */
+  layouts?: Record<string, Record<string, [number, number, number]>>
 }
 export interface UIHost {
   settings: Settings

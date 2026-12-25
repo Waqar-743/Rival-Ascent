@@ -10,6 +10,7 @@ import { createDirector } from './cine'
 import { createAudio } from './audio'
 import { createUI } from './ui'
 import { inApp } from './device'
+import { cleanLayouts } from './ui/layout'
 
 type Flow = 'boot' | 'title' | 'menu' | 'loading' | 'walkout' | 'match' | 'ko' | 'replay' | 'victory' | 'result'
 type Start = { mode: 'ladder' | 'single' | 'versus' | 'training'; player: FighterId; rival: FighterId; arena: ArenaId; difficulty: Difficulty }
@@ -18,14 +19,15 @@ const SAVE = 'rival-ascent:settings'
 const settings: Settings = {
   quality: 'auto', master: 0.9, music: 0.6, sfx: 0.9, voice: 1, scheme: 'arrows', captions: true, shake: 1,
   reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches, leftHanded: false, onScreen: true,
+  walk: 'stick', layouts: {},
 }
 try {
   // Only accept values of the right type and range; anything else keeps its default.
   const saved = JSON.parse(localStorage.getItem(SAVE) ?? '{}') as Record<string, unknown>
-  const allowed: Record<string, unknown[]> = { quality: ['auto', 'low', 'medium', 'high'], scheme: ['arrows', 'wasd'] }
+  const allowed: Record<string, unknown[]> = { quality: ['auto', 'low', 'medium', 'high'], scheme: ['arrows', 'wasd'], walk: ['stick', 'arrows'] }
   const target = settings as unknown as Record<string, unknown>
   for (const key of Object.keys(settings)) {
-    const v = saved?.[key]
+    const v = key === 'layouts' ? cleanLayouts(saved?.[key]) : saved?.[key]
     const ok = allowed[key] ? allowed[key].includes(v) : typeof v === 'number' ? Number.isFinite(v) && v >= 0 && v <= 1 : true
     if (typeof v === typeof target[key] && ok) target[key] = v
   }

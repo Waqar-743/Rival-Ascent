@@ -1,0 +1,23 @@
+/* ── the page for moving the on-screen buttons ── */
+.ra .bench{position:absolute;inset:0;background:#10121ab8;color:var(--ink)}
+.ra .bench .tools{
+ position:absolute;top:max(1.6vh,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:94vw;
+ background:var(--paper);clip-path:var(--brush);padding:.7em 2em .9em;text-align:center
+}
+.bench .tools>div{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:.4em}
+.bench .tools span{display:flex;align-items:center;background:#38281217}
+.bench .tools i{min-width:4.6em;font-style:normal;text-align:center}
+.ra .bench .tools button{background:#38281217;min-height:2.3em;gap:.35em;white-space:nowrap}
+.ra .bench .tools button:is(:focus-visible,:hover){background:var(--lime)}
+.ra .bench .tools [data-id=done]{background:var(--ink);color:var(--lime);font:400 1.15em/1.1 Anton,sans-serif;text-transform:uppercase;padding-inline:1.3em}
+.ra .bench .tools :is([data-id=less],[data-id=more]){min-width:2.6em;justify-content:center;font-size:1.15em}
+.bench .tools b{text-transform:uppercase}
+.finger .bench .tools button{min-height:42px}
+.ra .bench :is(.touch,.deck) [data-spot]{cursor:grab;touch-action:none;opacity:1;animation:none}
+.ra .bench [data-spot]>*{pointer-events:none}
+.ra .bench [data-spot]:active{cursor:grabbing}
+.bench [data-spot]:before{pointer-events:none}
+.ra .bench [data-spot]{outline:2px dashed #fff5df8c;outline-offset:.09em;border-radius:50%}
+.ra .bench [data-spot].over{outline:3px dashed #ff6b4a}
+.ra .bench [data-spot].chosen{outline:3px solid var(--lime)}
+.ra .bench .deck :is(.keep,.stop){display:none}

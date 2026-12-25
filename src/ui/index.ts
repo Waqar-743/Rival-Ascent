@@ -5,13 +5,14 @@ import challengers from './challengers.webp?url'
 import roster from './roster.webp?url'
 import { face, icon, logo, sprite } from './art'
 import { makeHud } from './match'
+import { makeBench, mirrorLayouts } from './bench'
 import { inApp, touchScreen } from '../device'
 import './ui.css'
 import places from './places.webp?url'
 import './places.css'
 import './thumbs.css'
 
-type Page = Screen | 'settings' | 'controls' | 'moves' | 'pause'
+type Page = Screen | 'settings' | 'controls' | 'moves' | 'pause' | 'layout'
 type Choice = Parameters<UIHost['start']>[0]
 const modes = ['ladder', 'single', 'versus', 'training'] as const
 const labels = ['Ladder', 'Single fight', 'Two players', 'Training', 'How to play', 'Settings']
@@ -48,7 +49,7 @@ const thumbs = [
   ['jump', 'Over sweeps. Kick in the air for a jumping kick.'],
   ['special', 'Glows when your energy is full.'],
 ]
-const options: Record<keyof Settings, string> = {
+const options: Record<Exclude<keyof Settings, 'layouts'>, string> = {
   quality: 'Graphics',
   master: 'Master volume',
   music: 'Music',
@@ -60,8 +61,9 @@ const options: Record<keyof Settings, string> = {
   reducedMotion: 'Reduced motion',
   leftHanded: 'Swap sides',
   onScreen: 'On-screen controls',
+  walk: 'Move with',
 }
-const modesFor = { quality: ['auto', 'low', 'medium', 'high'], scheme: ['arrows', 'wasd'] }
+const modesFor = { quality: ['auto', 'low', 'medium', 'high'], scheme: ['arrows', 'wasd'], walk: ['stick', 'arrows'] }
 const button = (id: string, label: string, cls = '') => `<button class="${cls}" data-id="${id}">${label}</button>`
 const back = button('back', icon('back') + ' Back', 'back')
 const head = (title: string, tag: string) => `<small>${tag}</small><h1>${title}</h1>`
@@ -71,6 +73,7 @@ const wrap = (i: number, n: number) => (i + n) % n
 export function createUI(root: HTMLElement, host: UIHost): UI {
   const s = host.settings
   s.onScreen ??= true
+  s.walk ??= 'stick'
   let lastMode = ''
   const choice: Choice = { mode: 'single', player: 'ember', rival: 'tide', arena: 'shrine', difficulty: 1 }
   try {
@@ -106,13 +109,14 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
     pad = false
   let pair: [FighterId, FighterId] = [choice.player, choice.rival]
   let hud: ReturnType<typeof makeHud> | undefined
+  let bench: ReturnType<typeof makeBench> | undefined
   const selected = () => (page === 'rival' ? choice.rival : choice.player)
-  const buttons = () => Array.from(main.querySelectorAll('button'))
-  function focus(id: string) {
+  const buttons = () => Array.from(main.querySelectorAll<HTMLButtonElement>('button[data-id]'))
+  function focus(id: string, still = false) {
     const all = buttons()
     const b = all.find((x) => x.dataset.id === id) ?? all[0]
     b?.focus({ preventScroll: true })
-    if (b && id) b.scrollIntoView({ block: 'nearest' }) // a new page opens at its top
+    if (b && id && !still) b.scrollIntoView({ block: 'nearest' }) // a new page opens at its top
   }
   function moves(id: FighterId, p2 = false) {
     const f = FIGHTERS[id],
@@ -202,7 +206,7 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
       case 'settings':
         return (
           head('Settings', 'Options') +
-          (Object.keys(options) as (keyof Settings)[])
+          (Object.keys(options) as (keyof typeof options)[])
             .filter((k) => !touchScreen || (k !== 'scheme' && k !== 'onScreen'))
             .map((k) => {
               const v = s[k]!
@@ -213,16 +217,17 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
               )
             })
             .join('') +
-          (inApp || !document.fullscreenEnabled ? '' : button('full', icon('full') + ' Fullscreen', 'row')) +
+          button('layout', 'Move the buttons<b>Open &nbsp; ›</b>', 'row') +
+          (inApp || !document.fullscreenEnabled ? '' : button('full', 'Full screen<b>' + icon('full') + '</b>', 'row')) +
           '<p>Voices: Kenney, HaelDB (CC0) and SkyRae, “Female Warrior Grunts”, OpenGameArt (CC BY 3.0), edited.</p>'
         )
       case 'controls':
         if (touchScreen && !pad)
           return (
             head('How to play', 'Controls') +
-            '<div class="help"><div><span class="stick"><i></i></span><span><b>Stick</b>Drag to move. Hold it at the edge to run.</span></div>' +
+            '<div class="help"><div><span class="stick"><i></i></span><span><b>Stick</b>Drag to move. Hold it at the edge to run. With arrows, tap twice and hold to run.</span></div>' +
             thumbs.map(([id, text]) => `<div><i class="act ${id}">${icon(id)}</i><span><b>${id}</b>${text}</span></div>`).join('') +
-            '</div><p>Two players share this screen: player one has the left half, player two the right. Game pads work too.</p>'
+            '</div><p>Two players share this screen: player one has the left half, player two the right. Game pads work too.</p><p>In Settings you can choose arrows instead of the stick and move every button.</p>'
           )
         return (
           head('How to play', 'Controls') +
@@ -293,6 +298,10 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
     if (page === 'match') {
       if (hud) for (const node of main.querySelectorAll('.caption,.skip')) node.remove()
       else hud = makeHud(main, host, () => act('pause'))
+      return
+    }
+    if (page === 'layout') {
+      bench = makeBench(main, host, touchScreen)
       return
     }
     main.innerHTML = `<article role="dialog" aria-modal="true" aria-label="${page}">${panel()}${['menu', 'pause', 'result'].includes(page) ? '' : back}</article>`
@@ -366,6 +375,18 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
     if (id === 'settings' || id === 'controls' || id === 'moves') {
       focusId = id
       page = id
+      draw('')
+      return
+    }
+    if (page === 'layout') {
+      if (id !== 'back' && id !== 'done') return bench?.act(id)
+      bench = undefined
+      page = 'settings'
+      draw('layout')
+      return
+    }
+    if (id === 'layout') {
+      page = id
       draw()
       return
     }
@@ -383,10 +404,13 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
       return
     }
     if (page === 'settings') {
-      const k = id as keyof Settings,
+      const k = id as keyof typeof options,
         v = s[k]!
       if (typeof v === 'number') Object.assign(s, { [k]: wrap(Math.round(v * 10) + d, 11) / 10 })
-      else if (typeof v === 'boolean') Object.assign(s, { [k]: !v })
+      else if (typeof v === 'boolean') {
+        Object.assign(s, { [k]: !v })
+        if (k === 'leftHanded') mirrorLayouts(s.layouts)
+      }
       else {
         const a: string[] = modesFor[k as keyof typeof modesFor]
         Object.assign(s, { [k]: a[wrap(a.indexOf(v) + d, a.length)] })
