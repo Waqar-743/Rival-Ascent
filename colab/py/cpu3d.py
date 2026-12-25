@@ -300,6 +300,18 @@ def thicken(v, f, V, F_, tmin):
     t[~good] = 9; g = np.clip((tmin - t) / 2, 0, tmin / 2).astype(np.float32); A = edges(f, len(v)); A = A + A.T; deg = np.asarray(A.sum(1)).ravel()
     for _ in range(2): g = np.maximum(g * .7, (A @ g) / np.maximum(deg, 1))
     say('  thin sheets:', int((g > 2e-4).sum()), 'verts moved, up to', f'{g.max():.4f}'); return (v + n * g[:, None]).astype(np.float32)
+def plump(V, F_, tmin):
+    """The same for cloth, done while the mesh still has every detail, so hems stay straight when it is made light.
+    Both faces of a coat are often in the same place or have even changed sides: the distance is signed."""
+    from scipy.spatial import cKDTree
+    N = normals(V, F_); A = edges(F_, len(V)); A = A + A.T; deg = np.maximum(np.asarray(A.sum(1)), 1); S = N.copy()
+    for _ in range(3): S = unit(A @ S / deg)
+    S = S.astype(np.float32); j = cKDTree(V).query(V, k=64, workers=-1, distance_upper_bound=tmin * 1.3)[1]; hit = j < len(V); j = np.where(hit, j, 0); g = np.zeros(len(V), np.float32)
+    for a in range(0, len(V), 40000):
+        q = slice(a, a + 40000); d = V[q, None] - V[j[q]]; h = (d * S[q, None]).sum(-1); side = np.sqrt(np.maximum((d * d).sum(-1) - h * h, 0)); ok = hit[q] & ((S[j[q]] * S[q, None]).sum(-1) < -.6) & (side < tmin * .45) & (np.abs(h) < tmin); t = np.where(ok, h, 9).min(1); g[q] = np.clip((tmin - t) / 2, 0, tmin * .8)
+    for _ in range(10): g = np.maximum(g * .9, (A @ g[:, None] / deg)[:, 0]).astype(np.float32)
+    for _ in range(4): g = (g + (A @ g[:, None] / deg)[:, 0]).astype(np.float32) / 2
+    out = V + S * g[:, None]; say('  cloth sheets:', int((g > 2e-4).sum()), 'verts moved, up to', f'{g.max():.4f}'); return relax(out.astype(np.float32), F_, 2)
 
 def unwrap(v, f, tex=2048, pad=4, cost=6., neck=None, head=1.):
     import xatlas
@@ -428,7 +440,7 @@ if __name__ == '__main__':
             if not os.path.exists(f'{A.out}/{i}.raw.npz'): decode(f'{A.src}/{i}.lat.pt', f'{A.out}/{i}.tmp.npz'); os.replace(f'{A.out}/{i}.tmp.npz', f'{A.out}/{i}.raw.npz')
         elif not os.path.exists(f'{A.out}/{i}.jpg'):
             say(i); s = Surface(f'{A.src}/{i}.raw.npz', A.grid); v, f = parts(*s.skin()); body = 'head' not in A.src; neck = fits.get(i.split('_')[0], {}).get('mid', {}).get('neck', [0, v[:, 1].max() - .165])[1] if body else None
-            thin = fits.get(i.split('_')[0], {}).get('thin', 0); V0, F0 = v, f
+            thin, cloth = (fits.get(i.split('_')[0], {}).get(q, 0) for q in ('thin', 'cloth')); v = plump(v, f, cloth) if cloth else v; V0, F0 = v, f
             if body: v, f = simplify(swell(v, neck, A.head), f, A.faces); v = swell(v, neck, A.head, True); v = thicken(v, f, V0, F0, thin) if thin else v
             else: v, f = simplify(v, f, A.faces)
             m = bake(s, v, f, A.tex, neck=neck, head=A.head); save(m, f'{A.out}/{i}'); sheet(m, f'{A.out}/{i}.jpg', 'head' not in A.src); say(i, 'done')
