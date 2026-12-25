@@ -31,6 +31,7 @@ export function dress(id: FighterId, mesh: T.SkinnedMesh, variant: number) {
     { pose, vertex } = flesh(mesh)
   material.side = T.DoubleSide // thin cloth is a sheet with two faces
   material.shadowSide = T.FrontSide
+  material.normalScale.y = Math.abs(material.normalScale.y) // the loader turns bumps upside down for shapes without tangents; ours are made for three's own way
   for (const map of [material.map, material.normalMap, material.roughnessMap, material.emissiveMap]) if (map) map.anisotropy = 4
   const flash = { value: 0 },
     veil = { value: 0 },
