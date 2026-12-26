@@ -48,6 +48,7 @@ test('no guessing through silence, no activity after link loss', () => {
   const fight = new Lockstep(settings, 1, { sendFast() { sent++ }, sendSure() { sent++ } })
   for (let i = 0; i < 50; i++) fight.frame(1/60, neutral, 0, 0)
   assert.equal(fight.step, 6) // reduced motion overrides hit stop
+  assert.equal(fight.waitingForPeer, true)
   const before = fight.match.save()
   const bad = { seed: config.seed, type: 'fightHash', step: 120, hash: 1, end: false }
   for (const message of [null, 1, [], bad, { ...bad, step: NaN }, { ...bad, step: 1 },

@@ -61,6 +61,13 @@ export class Lockstep {
 
   private get active() { return this.status !== 'lost' && this.status !== 'finished' }
 
+  /** Only network waits count. A slow lens or a local film can also hold a step. */
+  get waitingForPeer() {
+    if (this.status === 'round') return this.localReady
+    const next = this.step + 1 - this.settings.delay
+    return this.status === 'playing' && (!!this.stopped || (next > 0 && !this.remote.has(next)))
+  }
+
   lost() {
     if (this.active) this.status = 'lost'
   }

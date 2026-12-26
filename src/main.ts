@@ -42,7 +42,6 @@ const audio = createAudio()
 
 let flow: Flow = 'boot'
 let paused = false
-let lastProgress = 0
 let frozen = false
 let arena: ArenaView | null = null
 let views: FighterView[] = []
@@ -196,8 +195,6 @@ function beginFight(cfg: FightChoice) {
 function loadFight(next: MatchConfig) {
   config = next
   const { arena: place, fighters } = next
-  lastProgress = 0
-  replayed = -1
   frozen = false
   flow = 'loading'
   match = null; paused = false; cut = null; finisher = ''
@@ -241,7 +238,7 @@ function change(go: () => void) {
 }
 const decided = () => { const { winner, wins } = match!.state; return winner !== null && wins[winner] >= config!.target }
 // The bell has no finishing blow to replay.
-let knockout = false, elapsed = 0, replayed = -1
+let knockout = false, elapsed = 0
 const recovery = [-1, -1]
 const finishing: FighterState[] = []
 function startReplay() {
@@ -261,10 +258,7 @@ function endReplay(covered = false) {
   transition(() => {
     // The round-end pause is over; the next thing on the screen is the next round.
     const phone = ui.phones?.fight
-    if (phone) {
-      replayed = phone.sync.step
-      phone.sync.ready()
-    }
+    if (phone) phone.sync.ready()
     else while (match!.state.phase === 'roundEnd') match!.step(input.read(0), 0)
     accumulator = 0
     input.clear()
@@ -371,7 +365,6 @@ function step(raw: number) {
       input.clear()
       if (match) for (const side of [0, 1] as const) audio.event({ type: 'chargeCancel', side }, match.state)
     }
-    lastProgress = 0
     frozen = true
     audio.update(raw, 0)
     return
@@ -390,13 +383,7 @@ function step(raw: number) {
       // The last round has a second boundary (matchEnd) after roundEnd.
       // Only play its replay once, after the final hash is confirmed.
       if (sync.status === 'round' && decided()) sync.ready()
-      const played = phone.canPlay
-        ? sync.frame(raw, () => input.read(0), director.cameraYaw, scale, events => pending.push(...events))
-        : 0
-      const waitingRound = sync.status === 'round' && !decided()
-      const now = performance.now()
-      if (!lastProgress || played || !scale || cut || sync.status === 'finished') lastProgress = now
-      ui.waiting(waitingRound ? replayed === sync.step : now - lastProgress >= 500)
+      if (phone.canPlay) sync.frame(raw, () => input.read(0), director.cameraYaw, scale, events => pending.push(...events))
     } else {
       accumulator = Math.min(accumulator + dt, 0.1)
       // The round-end pose holds until the wipe has covered it.
@@ -445,7 +432,7 @@ function step(raw: number) {
     ui.subtitle(settings.captions ? audio.caption : null)
     if (phone) {
       const sync = phone.sync
-      if (!cut && sync.status === 'round' && !decided() && replayed !== sync.step) change(startReplay)
+      if (!cut && sync.status === 'round' && !decided() && !sync.waitingForPeer) change(startReplay)
       if (!cut && sync.status === 'finished' && (koTimer -= raw) <= 0) change(startReplay)
     } else if (!cut && (flow === 'ko' ? (koTimer -= raw) <= 0 : state.phase === 'roundEnd' && state.phaseTime > 0.5 && !decided())) change(startReplay)
   } else if (flow === 'walkout' || flow === 'replay' || flow === 'victory') {

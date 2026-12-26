@@ -36,6 +36,7 @@ test('load barrier retains early packets, pause ownership is independent, old me
   assert.equal(fight.canPlay, false)
   fight.finishWalkout()
   assert.equal(fight.canPlay, true)
+  assert.equal(fight.waitingForPeer, false)
   assert.ok(fight.sync.frame(.1, neutral, 0) > s.delay)
   fight.pause(true)
   fight.receive({ type: 'pause', seed, on: true })

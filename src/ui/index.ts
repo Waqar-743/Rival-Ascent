@@ -81,7 +81,7 @@ const head = (title: string, tag: string) => `<small>${tag}</small><h1>${title}<
 const row = (id: string, label: string, value: string | number) =>
   button(id, `${label}<b>‹ &nbsp; ${value} &nbsp; ›</b>`, 'row')
 const wrap = (i: number, n: number) => (i + n) % n
-export function createUI(root: HTMLElement, host: PhoneHost): UI & { phones: ReturnType<typeof makePhones> | null; waiting(on: boolean): void } {
+export function createUI(root: HTMLElement, host: PhoneHost): UI & { phones: ReturnType<typeof makePhones> | null } {
   const demo = import.meta.env.DEV && location.hash === '#phones'
   const phones = inApp || demo ? makePhones(demo ? fakeLink() : createLink(window.rivalLink), host, id => {
     page = 'phones'
@@ -118,11 +118,31 @@ export function createUI(root: HTMLElement, host: PhoneHost): UI & { phones: Ret
   notice.className = 'phoneNotice'
   notice.setAttribute('role', 'status')
   root.append(notice)
-  let waiting = false
+  let waitTimer = 0, waitingAt = -1
+  function clearWait() {
+    window.clearTimeout(waitTimer)
+    waitTimer = 0
+    waitingAt = -1
+  }
   function updateNotice() {
     const fight = phones?.fight
-    const line = fight?.paused ? (page === 'pause' && fight.reason === 'You paused' ? '' : fight.reason)
-      : waiting ? 'Waiting for your rival' : ''
+    if (!fight) return
+    let line = ''
+    if (fight.paused) {
+      if (page !== 'pause' || fight.reason !== 'You paused') line = fight.reason
+    } else if (page === 'match' && fight.waitingForPeer) {
+      const step = fight.sync.step
+      if (waitingAt !== step) {
+        clearWait()
+        waitingAt = step
+        if (fight.sync.status !== 'round') {
+          // Check again even if the next graphics frame takes a long time.
+          waitTimer = window.setTimeout(() => { waitTimer = 0; updateNotice() }, 500)
+        }
+      }
+      if (!waitTimer) line = 'Waiting for your rival'
+    }
+    if (waitingAt >= 0 && (fight.paused || !fight.waitingForPeer || page !== 'match')) clearWait()
     if (notice.textContent !== line) notice.textContent = line
   }
   const main = root.querySelector('main')!,
@@ -393,7 +413,7 @@ export function createUI(root: HTMLElement, host: PhoneHost): UI & { phones: Ret
   let thumbnails: Promise<void> | undefined
   function show(next: Screen) {
     if (page === 'phones' && !phones?.fight) phones?.reset()
-    waiting = false
+    clearWait()
     notice.textContent = ''
     root.classList.toggle('linked', !!phones?.fight)
     // The replay runs over the match page, so a thumb that rests on the stick is still there in the next round.
@@ -705,11 +725,6 @@ export function createUI(root: HTMLElement, host: PhoneHost): UI & { phones: Ret
   let held = 0
   return {
     show, phones,
-    waiting(on) {
-      if (waiting === on) return
-      waiting = on
-      updateNotice()
-    },
     back: goBack,
     pause() { if (page === 'match') act('pause') },
     inset,
@@ -725,6 +740,7 @@ export function createUI(root: HTMLElement, host: PhoneHost): UI & { phones: Ret
     },
     hud(m, c, dt) {
       pair = c.fighters
+      if (phones?.fight) updateNotice()
       if (!paused) hud?.tick(m, c, dt)
     },
     event(e) {
