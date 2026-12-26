@@ -123,7 +123,7 @@ try {
     save('summary.md',table)
     if(!ref){
       const outside=rows.filter(r=>r.gapCm>3||r.gapCm< -5)
-      if(outside.length>.05*rows.length||rows.some(r=>r.gapCm>6)) throw Error('Contact tolerance exceeded')
+      if(outside.length) throw Error('Contact tolerance exceeded')
       if(examples.some(r=>r.miss||r.gapCm>6||r.guardCm>22)) throw Error('Moving contact or guard missed')
     }
   }
@@ -161,12 +161,15 @@ function ending(input){
     const rig=window.skinRig(v)
     const torso=rig.verts.filter(p=>/^(Head|Spine|Chest|Hips)$/.test(p.bone))
     const point=new window.THREE_QA.Vector3()
-    return direction=>{
+    const vertices=rig.verts
+    const limitFor=direction=>{
       rig.refresh()
       let limit=-Infinity
       for(const v of torso)limit=Math.max(limit,direction*rig.vertex(v,point).x)
       return limit
     }
+    // Recheck overlap in projection against posed triangles in 3D.
+    return {limitFor,torso,rig,vertices}
   }):null
   const stats={jumps:tracker.maxima,minCoreCm:null}
   let last=sample(), prev='', result=0
@@ -216,8 +219,15 @@ function ending(input){
     if(phase!=='fight'){
       tracker.read(phase,frames.length/60,prev!==phase && ['replay','victory'].includes(phase))
       if(core && !['victory','result','replay'].includes(phase)){
-        const gap=100*(-core[1](-1)-core[0](1))
+        const gap=100*(-core[1].limitFor(-1)-core[0].limitFor(1))
         stats.minCoreCm=Math.min(stats.minCoreCm??Infinity,gap)
+        if(gap<0){
+          const V=window.THREE_QA.Vector3,p=new V()
+          const result={gap:Infinity,body:new V(),strike:new V()}
+          const query=window.skinSurface(core[1].rig)
+          for(const v of core[0].torso)query(core[0].rig.vertex(v,p),result)
+          stats.minSkinCm=Math.min(stats.minSkinCm??Infinity,result.gap*100)
+        }
       }
       if(pics && frames.length/60>=moments[pictures.length])picture(phase)
       const speed=now.map((list,i)=>list.reduce((sum,p,k)=>sum+Math.hypot(...p.map((x,l)=>x-last[i][k][l])),0)*100/dt/list.length)
@@ -313,7 +323,7 @@ async function setup({W,H,pics}){
       if(!joint) return verts.filter(v=>sides.some(s=>v.bone===type+s))
       const centres=sides.map(s=>new V().setFromMatrixPosition(mesh.skeleton.boneInverses[bones.findIndex(b=>b.name===joint+s)].clone().invert()))
       return verts.filter(v=>centres.some((c,i)=>v.base.distanceTo(c)<(type==='shoulder'?0.16:0.125) &&
-        (v.bone.endsWith(sides[i]) || type==='shoulder' && v.bone==='Chest')))
+        (v.bone.endsWith('1') && v.bone.endsWith('-1')===(sides[i]==='-1') || type==='shoulder' && v.bone==='Chest')))
     }
     return {verts,indices:mesh.geometry.index.array,vertex,refresh,patch}
   }
@@ -383,6 +393,18 @@ async function setup({W,H,pics}){
     }
   }
 
+  // A contact vertex must not mask a buried neighbour. Exercise the
+  // exact same nearest-triangle and sign test with known distances.
+  const cube=new T.BoxGeometry(1,1,1)
+  const boxQuery=surface({refresh(){},indices:cube.index.array,verts:Array.from({length:cube.attributes.position.count},(_,i)=>i),
+    vertex:(i,p)=>p.fromBufferAttribute(cube.attributes.position,i)})
+  const check={gap:Infinity,body:new V(),strike:new V()}
+  for(const offset of [.083,0,-.147]){
+    boxQuery(new V(.5+offset,.08,.03),check)
+    if(Math.abs(check.gap-offset)>1e-6)throw Error('Signed distance check failed '+offset+' '+check.gap)
+  }
+  cube.dispose()
+  window.skinSurface=surface
   const rivals=[]
   for(const id of ['nova','ember','basalt']){
     const view=await loadFighter(id,{variant:1})
@@ -472,6 +494,16 @@ async function setup({W,H,pics}){
         const limb=type==='shoulder'||m.kind==='throw'||['twin-palms','dropkick'].includes(m.clip)?'both':beat.limb
         const patch=rig.patch(type,limb)
         if(!patch.length)throw Error(id+' '+key+' empty '+type)
+        // Include triangle interiors and edge midpoints. Interpolate the
+        // posed vertices as the rasterizer does, never the bind positions.
+        const vertices=new Map(patch.map((v,i)=>[v,i])),faces=[],edges=new Set()
+        const posed=patch.map(()=>new V())
+        for(let t=0;t<rig.indices.length;t+=3){
+          const a=vertices.get(rig.verts[rig.indices[t]]),b=vertices.get(rig.verts[rig.indices[t+1]]),c=vertices.get(rig.verts[rig.indices[t+2]])
+          if(a===undefined||b===undefined||c===undefined)continue
+          faces.push([a,b,c])
+          for(const [l,r] of [[a,b],[b,c],[a,c]])edges.add(Math.min(l,r)*patch.length+Math.max(l,r))
+        }
         // Repeatable, spatially stratified sub-sample for the time search.
         const grid=new Map()
         for(const v of patch)grid.set(v.base.toArray().map(x=>Math.floor(x/.023)).join(','),v)
@@ -505,7 +537,14 @@ async function setup({W,H,pics}){
               const p=new V(), result={gap:Infinity,body:new V(),strike:new V(),fx,error:Infinity,touch:new V()}
               for(const v of samples){
                 rig.vertex(v,p);p.z-=d;rival.query(p,result)
+                if(samples===patch)posed[vertices.get(v)].copy(p)
               }
+              if(samples===patch){
+                result.vertexGap=result.gap
+                for(const [a,b,c] of faces)rival.query(p.addVectors(posed[a],posed[b]).add(posed[c]).multiplyScalar(1/3),result)
+                for(const e of edges)rival.query(p.lerpVectors(posed[Math.floor(e/patch.length)],posed[e%patch.length],.5),result)
+              }
+              if(!Number.isFinite(result.gap))throw Error('Invalid geometry '+id+' '+key)
               return result
             }
             let contact,event,maxHip=0,updateMs=0
@@ -536,12 +575,12 @@ async function setup({W,H,pics}){
               const pos=event.pos?new V().copy(view.contact??event.pos):null
               if(pos)pos.z-=d
               contact=measure(patch,pos)
-              if(contact.gap<0 && isFinite(contact.error))contact.body.copy(contact.touch)
+              const seam=contact.gap<=0 && isFinite(contact.error)?contact.touch:contact.body
               // Same side-on lens at six metres. burst() moves the flash 2 cm down the view ray.
               const flash=pos?.clone().addScaledVector(new V(-6,1.05,-d/2).sub(pos).normalize(),'contact' in view ? .02 : .22)
-              const row={id,move:tap?'special-'+(i+1):key,rival:rival.id,band,rangeCm:cm(d),type,limb,step:n+1,u:+attack.u.toFixed(6),gapCm:cm(contact.gap),
-                strikeY:cm(contact.strike.y),bodyY:cm(contact.body.y),targetY:event.pos?cm(event.pos.y):null,deltaMs:null,fxCm:pos?cm(pos.distanceTo(contact.body)):null,flashCm:flash?cm(flash.distanceTo(contact.body)):null,sideCm:pos?cm(Math.hypot(pos.y-contact.body.y,pos.z-contact.body.z)):null,
-                bestCm:null,gripToSlamMs:null,slamFxY:null}
+              const row={id,move:tap?'special-'+(i+1):key,rival:rival.id,band,rangeCm:cm(d),type,limb,step:n+1,u:+attack.u.toFixed(6),gapCm:+(100*contact.gap).toFixed(5),
+                strikeY:cm(contact.strike.y),bodyY:cm(contact.body.y),targetY:event.pos?cm(event.pos.y):null,deltaMs:null,fxCm:pos?cm(pos.distanceTo(seam)):null,flashCm:flash?cm(flash.distanceTo(seam)):null,sideCm:pos?cm(Math.hypot(pos.y-seam.y,pos.z-seam.z)):null,
+                bestCm:null,gripToSlamMs:null,slamFxY:null,vertexCm:+(100*contact.vertexGap).toFixed(5),fxToDeepCm:pos?cm(pos.distanceTo(contact.body)):null}
               rows.push(row)
               if(pics && rival.id==='ember'){
                 rival.view.root.position.copy(o.pos)
@@ -570,7 +609,7 @@ async function setup({W,H,pics}){
               if(!impact)throw Error('Missing slam')
             }
             rows.at(-1).deltaMs=+(offset*dt*1000).toFixed(1)
-            rows.at(-1).bestCm=cm(nearest)
+            rows.at(-1).bestCm=+(100*nearest).toFixed(5)
             rows.at(-1).maxHipCmPerTick=cm(maxHip)
             rows.at(-1).meanUpdateMs=+(updateMs/(13+windowSteps)).toFixed(3)
           }
@@ -584,12 +623,12 @@ async function setup({W,H,pics}){
 }
 
 function summary(rows){
-  const med=a=>{a=a.sort((u,v)=>u-v);return +((a[(a.length-1)>>1]+a[a.length>>1])/2).toFixed(1)}
+  const med=a=>{a=a.sort((u,v)=>u-v);return +((a[(a.length-1)>>1]+a[a.length>>1])/2).toFixed(2)}
   const line=(key,rs)=>{
     const hits=rs.filter(r=>r.fxCm!==null)
     const gaps=['near','mid','far'].map(b=>med(rs.filter(r=>r.band===b).map(r=>r.gapCm)))
-    return '|'+[key,rs.length,...gaps,rs.filter(r=>r.gapCm>5).length,Math.max(...rs.map(r=>r.gapCm)),med(hits.map(r=>r.strikeY))+'/'+med(hits.map(r=>r.targetY)),med(hits.map(r=>Math.abs(r.strikeY-r.targetY))),med(rs.map(r=>Math.abs(r.deltaMs))),med(hits.map(r=>r.fxCm)),med(hits.map(r=>r.flashCm))].join('|')+'|'
+    return '|'+[key,rs.length,...gaps,Math.min(...rs.map(r=>r.gapCm)).toFixed(3),Math.max(...rs.map(r=>r.gapCm)).toFixed(3),med(hits.map(r=>r.strikeY))+'/'+med(hits.map(r=>r.targetY)),med(hits.map(r=>Math.abs(r.strikeY-r.targetY))),med(rs.map(r=>Math.abs(r.deltaMs))),med(hits.map(r=>r.fxCm)),med(hits.map(r=>r.flashCm))].join('|')+'|'
   }
-  return ['|Move|N|Near|Mid|Far|>5 cm|Max gap|Y/aim|Abs Y|Abs ms|FX|Flash|','|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|',
+  return ['|Move|N|Near|Mid|Far|Min gap|Max gap|Y/aim|Abs Y|Abs ms|FX|Flash|','|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|',
     ...[...new Set(rows.map(r=>r.move.split('-')[0]))].map(k=>line(k,rows.filter(r=>r.move.split('-')[0]===k))),line('All',rows)].join('\n')+'\n'
 }
