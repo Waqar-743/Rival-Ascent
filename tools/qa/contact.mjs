@@ -89,6 +89,11 @@ try {
     const table=summary(rows)
     console.log(table)
     save('summary.md',table)
+    if(!ref){
+      const outside=rows.filter(r=>r.gapCm>3||r.gapCm< -5)
+      if(outside.length>.05*rows.length||rows.some(r=>r.gapCm>6)) throw Error('Contact tolerance exceeded')
+      if(examples.some(r=>r.miss||r.gapCm>6||r.guardCm>22)) throw Error('Moving contact or guard missed')
+    }
   }
 } finally {
   await browser?.close()
@@ -372,12 +377,14 @@ async function setup({W,H,pics}){
     const view=await loadFighter(id), rig=skin(view),rows=[],images=[],examples=[]
     // Cross-check a handful of real button sequences with moving, reacting targets.
     // Use the first frame of the sim event and reconstruct both meshes in world coordinates.
-    for(const [who,other,input,start,hitIndex,type,limb] of [
+    for(const [who,other,input,start,hitIndex,type,limb,guard=false] of [
       ['slate','nova','special',1.71,2,'elbow','fistR'],
       ['kite','basalt','low',1.25,1,'Foot','footL'],
       ['rime','ember','kickReleased',1.80,1,'Foot','footL'],
       ['basalt','nova','kickReleased',1.69,1,'shoulder','both'],
-      ['ember','nova','punch',1.25,1,'Fist','fistR']
+      ['ember','nova','punch',1.25,1,'Fist','fistR'],
+      ['ember','nova','punch',1.25,1,'Fist','fistR',true],
+      ['rime','ember','kickReleased',1.8,1,'Foot','footL',true]
     ]){
       if(id!==who)continue
       const target=await loadFighter(other),match=createMatch(config(id,other)),[s,o]=match.state.fighters
@@ -387,14 +394,15 @@ async function setup({W,H,pics}){
       for(let j=-120;j<300;j++){
         const command=neutral()
         if(j===0)command[input]=true
-        match.step(command,0)
+        match.step(command,0,{...neutral(),guard})
         target.update(o,s,dt);view.update(s,o,dt,target)
-        const hit=match.drain().find(e=>e.type==='hit')
+        const hit=match.drain().find(e=>e.type===(guard?'block':'hit'))
         if(!hit || (id==='slate' && hit.move!=='cross') || ++count!==hitIndex)continue
         const query=surface(skin(target)), result={gap:Infinity,body:new V(),strike:new V()}
         rig.refresh()
         for(const v of rig.patch(type,limb))query(rig.vertex(v,new V()),result)
-        examples.push({id,other,input,start,hitIndex,frame:j,rangeCm:cm(Math.abs(o.pos.z-s.pos.z)),gapCm:cm(result.gap)})
+        const guardCm=guard?cm(Math.min(...['fistL','fistR'].map(n=>target.socket(n,new V()).distanceTo(result.body)))):undefined
+        examples.push({id,other,input,start,hitIndex,guardCm,frame:j,rangeCm:cm(Math.abs(o.pos.z-s.pos.z)),gapCm:cm(result.gap)})
         break
       }
       if(count<hitIndex) examples.push({id,other,input,start,hitIndex,miss:true})
@@ -446,7 +454,8 @@ async function setup({W,H,pics}){
               }
               return result
             }
-            let contact,event
+            let contact,event,maxHip=0,updateMs=0
+            const hip=view.root.getObjectByName('Hips'),priorHip=new V(),nowHip=new V()
             const candidates=[]
             for(let k=-windowSteps;k<=12;k++){
               if(k===0){
@@ -458,16 +467,24 @@ async function setup({W,H,pics}){
                 if(!event || event.type!==(m.kind==='throw'?'grab':'hit') || (tap && event.move!=='cross'))throw Error([id,key,i,rival.id,band,'missing event',attack.u,hit].join(' '))
               }else{
                 s.modeTime=before+(k+1)*dt;attack.u=s.modeTime/duration
-                if(jump)s.pos.y=preY+(k+1)*dt*(preV-7*dt*(k+2))
+                if(jump){
+                  s.pos.y=preY+(k+1)*dt*(preV-7*dt*(k+2))
+                  s.vel.y=preV-14*(k+1)*dt
+                }
               }
+              const start=performance.now()
               view.update(s,o,dt,rival.view)
+              updateMs+=performance.now()-start
+              nowHip.setFromMatrixPosition(hip.matrixWorld)
+              if(k>-windowSteps)maxHip=Math.max(maxHip,priorHip.distanceTo(nowHip))
+              priorHip.copy(nowHip)
               if(k!==0){candidates.push({k,dist:measure(probes).gap,pose:view.capture()});continue}
               const pos=event.pos?new V().copy(view.contact??event.pos):null
               if(pos)pos.z-=d
               contact=measure(patch,pos)
               if(contact.gap<0 && isFinite(contact.error))contact.body.copy(contact.touch)
               // Same side-on lens at six metres. burst() moves the flash 2 cm down the view ray.
-              const flash=pos?.clone().addScaledVector(new V(-6,1.05,-d/2).sub(pos).normalize(),.02)
+              const flash=pos?.clone().addScaledVector(new V(-6,1.05,-d/2).sub(pos).normalize(),'contact' in view ? .02 : .22)
               const row={id,move:tap?'special-'+(i+1):key,rival:rival.id,band,rangeCm:cm(d),type,limb,step:n+1,u:+attack.u.toFixed(6),gapCm:cm(contact.gap),
                 strikeY:cm(contact.strike.y),bodyY:cm(contact.body.y),targetY:event.pos?cm(event.pos.y):null,deltaMs:null,fxCm:pos?cm(pos.distanceTo(contact.body)):null,flashCm:flash?cm(flash.distanceTo(contact.body)):null,sideCm:pos?cm(Math.hypot(pos.y-contact.body.y,pos.z-contact.body.z)):null,
                 bestCm:null,gripToSlamMs:null,slamFxY:null}
@@ -500,6 +517,8 @@ async function setup({W,H,pics}){
             }
             rows.at(-1).deltaMs=+(offset*dt*1000).toFixed(1)
             rows.at(-1).bestCm=cm(nearest)
+            rows.at(-1).maxHipCmPerTick=cm(maxHip)
+            rows.at(-1).meanUpdateMs=+(updateMs/(13+windowSteps)).toFixed(3)
           }
         }
       }
