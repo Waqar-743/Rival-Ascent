@@ -7,7 +7,8 @@ import { clamp } from './rig'
 interface Sample {
   bind: T.Vector3
   p: T.Vector3
-  index: number
+  weights: number[]
+  palette: T.Vector4[]
 }
 const surfaces = new WeakMap<T.Group, ReturnType<typeof probes>>()
 const real = new T.Vector4(), dual = new T.Vector4(), rot = new T.Quaternion()
@@ -26,7 +27,14 @@ function probes(mesh: T.SkinnedMesh, pose: T.Vector4[], palette: () => void) {
     const key = cell(tmp, 46)
     if (seen.has(key)) continue
     seen.add(key)
-    const sample = { bind: tmp.clone(), p: new T.Vector3(), index: i }
+    const sample: Sample = { bind: tmp.clone(), p: new T.Vector3(), weights: [], palette: [] }
+    for (let k = 0; k < 4; k++) {
+      const w = skinWeight.getComponent(i,k)
+      if (!w) continue
+      const j = skinIndex.getComponent(i,k) * 2
+      sample.weights.push(w)
+      sample.palette.push(pose[j], pose[j+1])
+    }
     const large = cell(tmp, 32)
     if (!coarse.has(large)) {
       body.push(sample)
@@ -48,15 +56,12 @@ function probes(mesh: T.SkinnedMesh, pose: T.Vector4[], palette: () => void) {
     mesh.skeleton.update()
     palette()
     for (let n = 0; n < list.length; n++) {
-      const { bind, p, index } = list[n]
-      real.set(0,0,0,0)
-      dual.set(0,0,0,0)
-      for (let k = 0; k < 4; k++) {
-        const w = skinWeight.getComponent(index,k)
-        if (!w) continue
-        const j = 2 * skinIndex.getComponent(index,k)
-        real.addScaledVector(pose[j], w)
-        dual.addScaledVector(pose[j+1], w)
+      const { bind, p, weights, palette } = list[n]
+      real.copy(palette[0]).multiplyScalar(weights[0])
+      dual.copy(palette[1]).multiplyScalar(weights[0])
+      for (let k = 1; k < weights.length; k++) {
+        real.addScaledVector(palette[k*2], weights[k])
+        dual.addScaledVector(palette[k*2+1], weights[k])
       }
       const scale = 1 / real.length()
       const { x,y,z,w } = real.multiplyScalar(scale), b = dual.multiplyScalar(scale)
@@ -85,13 +90,16 @@ export function contactProbe(root: T.Group, mesh: T.SkinnedMesh, pose: T.Vector4
       self.posePoints(samples)
       box.makeEmpty()
       for (let i = 0; i < samples.length; i++) box.expandByPoint(samples[i].p)
+      const front = box.max.z
       box.expandByScalar(.15)
       for (let j = 0; j < other.body.length; j++) {
         const b = other.body[j].p
-        if (b.x < box.min.x || b.x > box.max.x || b.y < box.min.y || b.y > box.max.y) continue
+        if (b.z - front >= cost || b.x < box.min.x || b.x > box.max.x || b.y < box.min.y || b.y > box.max.y) continue
         for (let i = 0; i < samples.length; i++) {
           const a = samples[i].p
-          const x = b.x - a.x, y = b.y - a.y, z = b.z - a.z
+          const z = b.z - a.z
+          if (z >= cost) continue
+          const x = b.x - a.x, y = b.y - a.y
           const score = z + 41 * (x*x + y*y) + (y < 0 ? .027 - 3*y : 0)
           if (score >= cost) continue
           cost = score
