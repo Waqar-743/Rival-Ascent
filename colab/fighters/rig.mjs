@@ -254,7 +254,7 @@ export async function write(id, mesh, r, clips, art, path) {
   await io.write(path, doc)
 }
 
-export async function pictures(dir, id, size = [2048, 1024, 1024], q = [58, 52, 48]) {
+export async function pictures(dir, id, size = [2048, 2048, 1024], q = [66, 50, 50]) {
   const find = (k) => ['png', 'webp'].map((e) => `${dir}/${id}_${k}.${e}`).find(existsSync), out = {}
   const best = { albedo: ['lit', 'photo', 'albedo'], normal: ['normal2', 'normal'], orm: ['orm2', 'orm'] }
   for (const [i, k] of ['albedo', 'normal', 'orm'].entries()) { const f = best[k].map(find).find(Boolean); if (f) out[k] = await sharp(f).removeAlpha().resize(size[i], size[i], { kernel: 'mitchell' }).avif({ quality: q[i], effort: 6, chromaSubsampling: k === 'orm' ? '4:4:4' : k === 'normal' ? '4:4:4' : '4:2:0' }).toBuffer() }
