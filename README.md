@@ -39,7 +39,7 @@ Or get the files from the [newest release](https://github.com/Waqar-743/Rival-As
 - Punches, kicks and flying attacks cut from recordings of real martial artists. Everybody has a 360° kick and a jumping kick
 - 9 arenas built on real panorama photographs and scanned ground
 - Ladder, single fight, two players and training
-- A leaderboard with the wins and losses of every fighter
+- A leaderboard with each fighter's wins, losses and best winning streak
 - Slow-motion specials with a full 360° camera, and a replay after every round
 - Touch, keyboard, mouse and gamepad. Two players can share one phone, tablet or computer
 - Put the on-screen buttons where you like, change their size, and walk with a stick or with arrows
@@ -48,6 +48,12 @@ Or get the files from the [newest release](https://github.com/Waqar-743/Rival-As
 ![Nova using Thunder Cyclone](docs/special.jpg)
 
 ![All twelve fighters and all nine arenas](docs/arenas.jpg)
+
+## Leaderboard
+
+Every ladder and single fight counts as soon as the final round ends. You can skip the replay or close the game during it.
+Leaving or restarting an unfinished fight does not count. Two players, training and two-phone fights do not count.
+The app and website keep separate records on each device. Scores stay offline.
 
 ## Fighters
 

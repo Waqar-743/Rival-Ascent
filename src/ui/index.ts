@@ -6,7 +6,7 @@ import roster from './roster.webp?url'
 import { face, icon, logo, sprite } from './art'
 import { makeHud } from './match'
 import { makeBench, mirrorLayouts } from './bench'
-import { forget, ranking, scores } from '../record'
+import { countsForBoard, forget, ranking, scores } from '../record'
 import { inApp, touchScreen } from '../device'
 import './ui.css'
 import places from './places.webp?url'
@@ -165,7 +165,8 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
     const list = ranking(),
       any = list.some((x) => x.won + x.lost)
     return (
-      head('Leaderboard', 'Your fights against the computer') +
+      head('Leaderboard', 'Only ladder and single fights count') +
+      '<p>Two players, training and two-phone fights do not count.<br>The app and website keep separate scores on each device.</p>' +
       `<div class="ranks" role="table" aria-label="Wins and losses"><div class="line top" role="row">${['', '', 'Fighter', 'Won', 'Lost', 'Wins', 'Best row'].map((x) => `<span role="columnheader">${x}</span>`).join('')}</div>${list
         .map((x, i) => {
           const f = FIGHTERS[x.id], played = x.won + x.lost, rate = share(x.won, x.lost)
@@ -173,8 +174,8 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
         })
         .join('')}</div>` +
       (any
-        ? '<p>Ladder and single fights count. Most wins come first.</p>' + button('forget', sure ? 'Sure? Press again to clear' : 'Clear the leaderboard', 'row')
-        : '<p>No fights yet. Win a ladder or a single fight and your fighter moves to the top.</p>')
+        ? button('forget', sure ? 'Sure? Press again to clear' : 'Clear the leaderboard', 'row')
+        : '<p>No fights yet. Win a fight to move up.</p>')
     )
   }
   /** The best three next to the main menu, where the screen has room for them. */
@@ -270,7 +271,7 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
       case 'result': {
         const { won, mode, score, stats, ladder, player, rival } = result,
           mine = scores().find((x) => x.id === player)!,
-          counts = mode === 'ladder' || mode === 'single'
+          counts = countsForBoard(mode)
         return (
           head(
             mode === 'versus'
@@ -288,7 +289,7 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
           `<div class="summary">${[stats.damage, stats.bestCombo, stats.stars, stats.parries, stats.seconds].map((v, i) => `<div>${['Damage', 'Best combo', 'Star strikes', 'Parries', 'Time'][i]}<b>${Math.round(v)}${i === 4 ? 's' : ''}</b></div>`).join('')}${counts ? `<div class="mine">${FIGHTERS[player].name} so far<b>${mine.won} won, ${mine.lost} lost</b></div>` : ''}</div>` +
           (won && ladder && !ladder.cleared ? button('next', 'Next fight', 'action') : '') +
           button('restart', 'Rematch', 'item') +
-          (counts ? button('board', 'Leaderboard', 'item') : '') +
+          (counts ? button('board', 'Leaderboard', 'item') : '<p>This fight does not count on the leaderboard.</p>') +
           button('quit', 'Main menu', 'item')
         )
       }

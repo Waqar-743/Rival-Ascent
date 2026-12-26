@@ -1,5 +1,5 @@
 /** Fights won and lost with every fighter against the computer. Stays on this device. */
-import type { FighterId } from './contract'
+import type { FighterId, Match, ResultInfo } from './contract'
 import { FIGHTER_ORDER } from './data'
 
 export interface Score {
@@ -42,6 +42,17 @@ export function record(id: FighterId, won: boolean) {
   }
   keep(list)
 }
+export const countsForBoard = (mode: ResultInfo['mode']) => mode === 'ladder' || mode === 'single'
+
+const recorded = new WeakSet<Match>()
+/** Called at the bell, before any replay or victory film. Rematches get a new Match. */
+export function recordDecision(match: Match, mode: ResultInfo['mode']) {
+  const { winner, wins } = match.state
+  if (!countsForBoard(mode) || winner === null || wins[winner] < match.config.target || recorded.has(match)) return
+  record(match.config.fighters[0], winner === 0)
+  recorded.add(match)
+}
+
 export const forget = () => keep([])
 /** Most wins first, then fewest losses, then the longest row of wins. Fighters without a fight come last. */
 export const ranking = (list = scores()) =>

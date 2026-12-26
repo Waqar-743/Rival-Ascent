@@ -10,7 +10,7 @@ import { createDirector } from './cine'
 import { createAudio } from './audio'
 import { createUI } from './ui'
 import { inApp } from './device'
-import { record } from './record'
+import { recordDecision } from './record'
 import { cleanLayouts } from './ui/layout'
 
 type Flow = 'boot' | 'title' | 'menu' | 'loading' | 'walkout' | 'match' | 'ko' | 'replay' | 'victory' | 'result'
@@ -263,7 +263,6 @@ function showResult() {
     ladder: ladder ? { index: ladder.index, rivals: ladder.rivals, cleared: won && ladder.index === ladder.rivals.length - 1 } : null,
     stats: { ...stats },
   }
-  if (info.mode === 'ladder' || info.mode === 'single') record(info.player, won)
   ui.film(null, 'victory')
   ui.result(info)
   ui.show('result')
@@ -349,6 +348,7 @@ function step(raw: number) {
       // when a long render frame has accumulated several simulation steps.
       const events = match!.drain()
       if (events.length) {
+        if (events.some(e => e.type === 'ko' || e.type === 'timeUp')) recordDecision(match!, current!.mode)
         pending.push(...events)
         if (events.some(e => e.type === 'hit' || e.type === 'block' || e.type === 'grab' || e.type === 'parry')) break
       }

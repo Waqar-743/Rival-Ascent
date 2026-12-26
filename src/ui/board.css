@@ -38,7 +38,7 @@
 }
 @media (min-height:591px) and (orientation:landscape){
  .ra :is(.fighter,.rival) article{width:min(47vw,76vh)}
- .ra .board article{gap:.42em}
+ .ra .board article{gap:.28em}
  .ra .board .line:not(.top){padding-block:0;font-size:.95em}
  .ra .settings article{width:min(62vw,104vh);display:grid;grid-template-columns:1fr 1fr;align-content:safe center;gap:.5em .7em}
  .ra .settings article>:is(small,h1,p,.back){grid-column:1/-1;justify-self:start}
@@ -58,7 +58,12 @@
  .ra .menu .more .glyph{width:1em;height:1em}
 }
 @media (orientation:portrait){
- .ra .board article{width:100%}
+ .ra .board article{width:100%;height:85%;gap:.3em;padding-bottom:max(2vh,env(safe-area-inset-bottom))}
+ .ra .board article:before,.ra .board article:after{top:15%}
+ .ra .board~address{display:none}
+ .ra .board article>p{font-size:.86em}
+ .ra .board .ranks{gap:.13em}
+ .ra .board .ranks .line{padding-block:.05em}
  .ra .ranks .line{grid-template-columns:1.4em 1.9em minmax(0,1fr) 2.2em 2.2em 3.4em;font-size:.94em}
  .ra .ranks .best,.ra .ranks .top span:last-child{display:none}
 }
