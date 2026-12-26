@@ -1,5 +1,6 @@
 // From game: node tools/qa/contact.mjs [--ref=eb9bc4a] [--ids=ember,tide] [--no-pics] [--end-only] [--no-end]
-// --strips adds KO, timeout and draw sheets for each winner and the next rival in roster order.
+// --motion adds 60 Hz and replay joint traces, eight-frame sheets and a paired update benchmark.
+// --motion-only runs just those checks. --strips adds KO, timeout and draw sheets for each winner and the next rival in roster order.
 // The ref pins TS/JSON in memory. Binary assets must still match the revision.
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -122,9 +123,10 @@ try {
     console.log(table)
     save('summary.md',table)
     if(!ref){
+      if(!option('ids') && rows.length!==1080)throw Error('Incomplete contact grid')
       const outside=rows.filter(r=>r.gapCm>3||r.gapCm< -5)
       if(outside.length) throw Error('Contact tolerance exceeded')
-      if(examples.some(r=>r.miss||r.gapCm>6||r.guardCm>22)) throw Error('Moving contact or guard missed')
+      if(examples.some(r=>r.miss||r.gapCm>3||r.gapCm< -5||r.guardCm>22)) throw Error('Moving contact or guard missed')
     }
   }
 } finally {
@@ -161,15 +163,14 @@ function ending(input){
     const rig=window.skinRig(v)
     const torso=rig.verts.filter(p=>/^(Head|Spine|Chest|Hips)$/.test(p.bone))
     const point=new window.THREE_QA.Vector3()
-    const vertices=rig.verts
-    const limitFor=direction=>{
+    const limitFor=(direction,all=false)=>{
       rig.refresh()
       let limit=-Infinity
-      for(const v of torso)limit=Math.max(limit,direction*rig.vertex(v,point).x)
+      for(const v of all?rig.verts:torso)limit=Math.max(limit,direction*rig.vertex(v,point).x)
       return limit
     }
     // Recheck overlap in projection against posed triangles in 3D.
-    return {limitFor,torso,rig,vertices}
+    return {limitFor,torso,rig}
   }):null
   const stats={jumps:tracker.maxima,minCoreCm:null}
   let last=sample(), prev='', result=0
@@ -221,6 +222,10 @@ function ending(input){
       if(core && !['victory','result','replay'].includes(phase)){
         const gap=100*(-core[1].limitFor(-1)-core[0].limitFor(1))
         stats.minCoreCm=Math.min(stats.minCoreCm??Infinity,gap)
+        if(frames.length>=60 && !scenario.endsWith('KO')){
+          const whole=100*(-core[1].limitFor(-1,true)-core[0].limitFor(1,true))
+          stats.afterStepCm=Math.min(stats.afterStepCm??Infinity,whole)
+        }
         if(gap<0){
           const V=window.THREE_QA.Vector3,p=new V()
           const result={gap:Infinity,body:new V(),strike:new V()}
@@ -423,6 +428,7 @@ async function setup({W,H,pics}){
   canvas.width=W;canvas.height=H
   if(pics){renderer.setPixelRatio(1);renderer.setSize(W*2,H*2,false)}
   function shot(v,r,row){
+    if(renderer.domElement.width!==W*2)renderer.setSize(W*2,H*2,false)
     scene.add(v.root,r.root)
     const centre=row.rangeCm/200
     let top=1.93, half=1.6
@@ -441,7 +447,7 @@ async function setup({W,H,pics}){
     ctx.fillStyle='#fff';ctx.font='bold 14px Arial'
     ctx.fillText(row.id+' / '+row.move+'   '+row.band+' '+row.rangeCm+' cm',8,17)
     ctx.fillStyle=row.gapCm>5?'#ffbf91':'#99f6d1'
-    if(row.gapCm!==undefined)ctx.fillText((row.gapCm>0?'+':'')+row.gapCm+' cm',W-78,17)
+    if(row.gapCm!==undefined)ctx.fillText((row.gapCm>0?'+':'')+row.gapCm.toFixed(2)+' cm',W-78,17)
     scene.remove(v.root,r.root)
     return canvas.toDataURL('image/jpeg',.96).split(',')[1]
   }
