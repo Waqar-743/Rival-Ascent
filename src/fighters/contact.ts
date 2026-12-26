@@ -7,7 +7,7 @@ import { clamp } from './rig'
 interface Sample {
   bind: T.Vector3
   p: T.Vector3
-  rigid: number
+  bone: number
   weights: number[]
   palette: T.Vector4[]
 }
@@ -25,10 +25,10 @@ function probes(mesh: T.SkinnedMesh, pose: T.Vector4[], palette: () => void) {
   const coarse = new Set<number>()
   for (let i = 0; i < position.count; i++) {
     tmp.fromBufferAttribute(position, i).applyMatrix4(mesh.bindMatrix)
-    const key = cell(tmp, 36)
+    const key = cell(tmp, 32)
     if (seen.has(key)) continue
     seen.add(key)
-    const sample: Sample = { bind: tmp.clone(), p: new T.Vector3(), rigid: -1, weights: [], palette: [] }
+    const sample: Sample = { bind: tmp.clone(), p: new T.Vector3(), bone: -1, weights: [], palette: [] }
     for (let k = 0; k < 4; k++) {
       const w = skinWeight.getComponent(i,k)
       if (!w) continue
@@ -36,8 +36,8 @@ function probes(mesh: T.SkinnedMesh, pose: T.Vector4[], palette: () => void) {
       sample.weights.push(w)
       sample.palette.push(pose[j], pose[j+1])
     }
-    if (sample.weights.length === 1) sample.rigid = skinIndex.getX(i)
-    const large = cell(tmp, 25)
+    sample.bone = skinIndex.getX(i)
+    const large = cell(tmp, 21)
     if (!coarse.has(large)) {
       body.push(sample)
       coarse.add(large)
@@ -55,17 +55,26 @@ function probes(mesh: T.SkinnedMesh, pose: T.Vector4[], palette: () => void) {
     }
   }
   const rigidMatrices = bones.map(() => new T.Matrix4())
-  function posePoints(list: Sample[], frame?: T.Matrix4) {
+  function update(frame?: T.Matrix4) {
     mesh.skeleton.update()
     palette()
     for (let i=0; i<bones.length; i++) {
       const m = rigidMatrices[i].fromArray(mesh.skeleton.boneMatrices!, 16*i)
       if (frame) m.premultiply(frame)
     }
+  }
+  function posePoints(list: Sample[], frame?: T.Matrix4) {
     for (let n = 0; n < list.length; n++) {
-      const { bind, p, weights, palette } = list[n]
-      if (list[n].rigid >= 0) {
-        p.copy(bind).applyMatrix4(rigidMatrices[list[n].rigid])
+      const { bind, p, weights, palette, bone } = list[n]
+      // A broad pass with the leading bone keeps full skinning local
+      // to the incoming limb. Allow extra room for blended joints.
+      const m = rigidMatrices[bone].elements, bx=bind.x, by=bind.y, bz=bind.z
+      p.y = m[1]*bx + m[5]*by + m[9]*bz + m[13]
+      if (frame && (p.y < box.min.y-.12 || p.y > box.max.y+.12)) continue
+      p.x = m[0]*bx + m[4]*by + m[8]*bz + m[12]
+      if (frame && (p.x < box.min.x-.12 || p.x > box.max.x+.12)) continue
+      if (weights.length === 1) {
+        p.z = m[2]*bx + m[6]*by + m[10]*bz + m[14]
         continue
       }
       real.copy(palette[0]).multiplyScalar(weights[0])
@@ -81,7 +90,7 @@ function probes(mesh: T.SkinnedMesh, pose: T.Vector4[], palette: () => void) {
       if (frame) p.applyMatrix4(frame)
     }
   }
-  return { parts, body, posePoints }
+  return { parts, body, update, posePoints }
 }
 
 export function contactProbe(root: T.Group, mesh: T.SkinnedMesh, pose: T.Vector4[], palette: () => void) {
@@ -91,6 +100,16 @@ export function contactProbe(root: T.Group, mesh: T.SkinnedMesh, pose: T.Vector4
   function align(rival: FighterView, part: string, side: number, retreat: number) {
     const other = surfaces.get(rival.root)!
     local.copy(root.matrixWorld).invert()
+    self.update()
+    box.makeEmpty()
+    for (let s = -1; s <= 1; s += 2) {
+      if (side && s !== side) continue
+      const samples = self.parts[part + s]
+      self.posePoints(samples)
+      for (let i = 0; i < samples.length; i++) box.expandByPoint(samples[i].p)
+    }
+    box.expandByScalar(.15)
+    other.update(local)
     other.posePoints(other.body, local)
     let cost = Infinity
     // Find the first opposing surfaces along the line of attack. Penalise
@@ -98,7 +117,6 @@ export function contactProbe(root: T.Group, mesh: T.SkinnedMesh, pose: T.Vector4
     for (let s = -1; s <= 1; s += 2) {
       if (side && s !== side) continue
       const samples = self.parts[part + s]
-      self.posePoints(samples)
       box.makeEmpty()
       for (let i = 0; i < samples.length; i++) box.expandByPoint(samples[i].p)
       const front = box.max.z
@@ -114,7 +132,8 @@ export function contactProbe(root: T.Group, mesh: T.SkinnedMesh, pose: T.Vector4
           const score = z + 41 * (x*x + y*y) + (y < 0 ? .027 - 3*y : 0)
           if (score >= cost) continue
           cost = score
-          shift.set(x, y, z - retreat)
+          // Slight compression keeps a grazing sole in contact between samples.
+          shift.set(x, y, z + .002 - retreat)
           seam.copy(b)
         }
       }
