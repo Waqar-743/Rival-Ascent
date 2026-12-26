@@ -172,6 +172,9 @@ export class Limb extends Chain {
         const s = Math.hypot(rel.x, rel.y, rel.z),
           k = s > 1e-5 ? (2 * Math.atan2(s, rel.w)) / s : 2
         S.set(clamp(rel.x * k, -0.95, 0.95), clamp(rel.y * k, -0.62, 0.62), clamp(rel.z * k, -0.5, 0.5))
+        // At half a turn either quaternion sign is equally good. Relax
+        // toward a neutral ankle instead of switching between joint limits.
+        S.multiplyScalar(ease(rel.w, 0, .32))
         const l = S.length()
         tip.quaternion.setFromAxisAngle(l > 1e-5 ? S.divideScalar(l) : S.set(1, 0, 0), l)
       }

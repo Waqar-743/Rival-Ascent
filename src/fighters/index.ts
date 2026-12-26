@@ -640,7 +640,8 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     part = socket === 'chest' ? 'Arm' : joint ? kick ? 'Shin' : 'Fore' : kick ? 'Foot' : 'Fist'
     side = part === 'Arm' || m.kind === 'throw' || a.clip === 'twin-palms' || a.clip === 'dropkick' ? 0 : socket.endsWith('R') ? 1 : -1
     reach = weight * ease(abs(time), span, quick ? .069 : .105)
-    retreat = .213 * ease(abs(time), .002, .055)
+    retreat = .213 * ease(abs(time), .003, .058)
+    if (a.clip === 'twist-kick') retreat += .077 * ease(time, .042, .104)
     root.updateMatrix()
     inverse.copy(root.matrix).invert()
     const high = quick || m.kind === 'high'
@@ -648,7 +649,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     mark.y += high ? 1.42 : a.clip === 'twin-palms' || joint ? 1.01 : 1.1
     if (a.clip === 'lead-head-kick') mark.y += .07
     if (a.clip === 'front-kick') mark.y -= big ? .087 : .04
-    if (a.clip === 'flying-side-kick' && ninja) mark.y += .092
+    if (a.clip === 'flying-side-kick' && ninja) mark.y += .082
     mark.z -= other.id === 'basalt' || other.id === 'brass' ? .24 : .175
     if (m.kind === 'low') {
       // Pick the leading shin in attack space, including a changed stance.
@@ -672,6 +673,11 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
       locked = true
     }
     const aim = weight * ease(abs(time), span, quick ? .069 : .08)
+    const combo = quick && dragon
+    const extend = combo ? ease(abs(time), .111, .029) : 1
+    const guard = combo && clip?.beats
+      ? weight * pulse(a.u, clip.beats[0].hit-.086, clip.beats[0].hit-.015, clip.beats[2].hit+.015, clip.beats[2].hit+.086)
+      : 0
     if (part === 'Arm') {
       spine.rotateX((big ? .51 : .31) * aim)
       hip.position.y -= (big ? .19 : .105) * aim
@@ -685,7 +691,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
       const { s, arm, leg } = sides[i]
       if (side && s !== side) {
         if (quick) {
-          arm.goal.set(s*.21,1.29,.21).lerp(arm.end(v),1-aim*.86)
+          arm.goal.set(s*.21,1.29,.21).lerp(arm.end(v),combo ? 1-guard : 1-aim*.86)
           arm.pole.set(s*.55,-1,-.48)
           arm.solve()
         }
@@ -709,7 +715,10 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
         // thigh and shin. Chamber on the outside before extending.
         limb.end(v)
         limb.pole.copy(origin).add(v).multiplyScalar(-.5).add(point(limb.lower,axis))
-        limb.goal.lerp(v, 1 - aim)
+        if (combo) {
+          limb.goal.lerp(axis.set(s*.21,1.29,.21),1-extend).lerp(v,1-guard)
+          limb.pole.set(s*.55,-1,-.48)
+        } else limb.goal.lerp(v, 1 - aim)
         const chamber = aim * (1 - aim)
         if (kick) {
           limb.goal.x += s * .64 * chamber
@@ -718,6 +727,10 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
         axis.set(s * (kick ? .75 : .48), kick ? 1 : -1, kick ? .26 : -.36)
         limb.pole.lerp(axis, aim)
         limb.solve()
+        if (kick && a.clip === 'twist-kick') {
+          leg.tip.quaternion.slerp(q.identity(),aim)
+          leg.tip.updateMatrixWorld(true)
+        }
       }
     }
   }
