@@ -68,7 +68,7 @@ export async function motionPass({id,pictures}){
   const {createMatch}=await import('/src/sim/index.ts')
   const {MOTIONS}=await import('/src/fighters/moves.ts')
   const {loadFighter}=await import('/src/fighters/index.ts')
-  const {recorder}=await import('/src/cine/replay.ts')
+  const {recorder,replayTime}=await import('/src/cine/replay.ts')
   const view=await loadFighter(id),rival=window.motionRival,views=[view,rival]
   const tape=recorder(),rows=[],tiles=[]
   const defs=__game.name,other=rival.id
@@ -108,8 +108,7 @@ export async function motionPass({id,pictures}){
       }
       // Use the director's time curve and the game's actual pose interpolator.
       for(let j=0;j<=87+Math.ceil((duration-hit+.24)/.46*60);j++){
-        const wall=j/60,x=wall/1.45
-        const t=j<87?tape.lead*(x*(1.55-.55*x)-1):Math.max(0,wall-1.53)*.46
+        const t=replayTime(j/60,tape.lead,false)
         tape.sample(t,views,()=>{})
         if(t>=-hit-.05)slow.read(phase(t),t)
         if(pictures && [73,78,83,87,95,99,104,110].includes(j)){

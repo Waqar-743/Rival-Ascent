@@ -17,7 +17,7 @@ import { gaitStyles } from '../fighters/footwork'
 import { FIGHTERS } from '../data'
 import { gone } from '../sim/powers'
 import { effects } from './effects'
-import { recorder } from './replay'
+import { recorder, replayTime } from './replay'
 const { PI, sin, cos, max, min, abs, hypot, exp, atan2 } = Math
 const clamp = (x: number) => max(0, min(1, x))
 function ease(x: number) {
@@ -468,7 +468,7 @@ export function createDirector(stage: Stage, deferMatchFrame = false): Director 
       if (e.target === focusSide) hero = 0
       sign = Math.sign(e.dir.x * cos(yaw) - e.dir.z * sin(yaw)) || 1
       trauma = min(1, 0.32 + e.damage * 0.021)
-      // Both bodies hold still at contact, longer for harder blows.
+      // Keep the finishing blow moving through the impact slowdown.
       stop = e.final ? .105 : heavy ? .117 : e.slot === 'heavy' ? 0.125 : min(0.105, 0.038 + e.damage * 0.0036)
       if (heavy || e.slot === 'heavy' || e.final) punch = 1
       else punch = max(punch, e.slot === 'punch' ? 0.18 : 0.45)
@@ -564,10 +564,10 @@ export function createDirector(stage: Stage, deferMatchFrame = false): Director 
     }
     for (let i = 0; i < 2; i++) cloak(views[i], m.fighters[i].attack?.move, m.fighters[i].attack?.u ?? 0, i === focusSide ? 0 : thin)
     vfx.begin(t, quiet)
-    const flow =
-      hero > 0 && !quiet
-        ? stop > 0 ? 0 : 0.17 + 0.5 * ease((gather - 0.8) / 0.2)
-        : quiet ? 1 : stop > 0 ? 0 : slow > 0 ? 0.21 + 0.79 * (1 - ease(slow / 0.34)) : 1
+    const flow = quiet ? 1
+      : stop > 0 ? (m.phase === 'ko' ? .055 : 0)
+      : hero > 0 ? .17 + .5 * ease((gather - .8) / .2)
+      : slow > 0 ? .21 + .79 * (1 - ease(slow / .34)) : 1
     for (let i = 0; i < 2; i++) {
       const s = m.fighters[i],
         a = s.attack
@@ -591,11 +591,7 @@ export function createDirector(stage: Stage, deferMatchFrame = false): Director 
       done = true
       return 1
     }
-    // Take the first strides at 0.85x, decelerate into contact, then hold the recorded pose.
-    const approach = clamp(t / 1.45)
-    const time = t < 1.45
-      ? tape.lead * (approach * (1.55 - .55 * approach) - 1)
-      : max(0, t - (quiet ? 1.45 : 1.53)) * .46
+    const time = replayTime(t, tape.lead, quiet)
     const freeze = quiet ? 0 : ease((t - 1.14) / .31) * (1 - ease((t - 1.53) / .42))
     fx.saturation = -0.49 * freeze
     cue(1.45, 'bass')
@@ -626,7 +622,7 @@ export function createDirector(stage: Stage, deferMatchFrame = false): Director 
     )
     fx.letterbox = 0.65
     done = time >= .98
-    const flow = t < 1.45 ? tape.lead * (1.55 - 1.1 * approach) / 1.45 : time === 0 ? 0 : .46
+    const flow = dt > 0 ? (time - replayTime(prev, tape.lead, quiet)) / dt : 0
     vfx.begin(t, quiet)
     for (let i = 0; i < 2; i++) {
       const r = actors[i]

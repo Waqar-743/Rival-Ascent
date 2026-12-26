@@ -1,4 +1,17 @@
 import type { FighterView, GameEvent, MatchState, MoveKey } from '../contract'
+// Contact is exactly 1.45 wall seconds into the shot. Ease out of
+// the approach at a crawl, then accelerate continuously into recoil.
+export function replayTime(t: number, lead: number, quiet: boolean) {
+  const age = t - 1.45
+  const slope = quiet ? .55 : .87
+  if (age < 0) return lead * (age / 1.45) * (1 - slope * t / 1.45)
+  if (quiet) return .46 * age
+  const ramp = .19
+  const u = Math.min(age / ramp, 1)
+  const minimum = lead * (1 - slope) / 1.45
+  return .46 * age - (.46 - minimum) * ramp * u * (1 - u / 2)
+}
+
 const capacity = 384
 const track = () => ({
   pose: new Float32Array(0),

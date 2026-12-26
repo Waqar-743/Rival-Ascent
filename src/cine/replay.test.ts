@@ -1,7 +1,18 @@
 ﻿import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { FighterView, GameEvent, MatchState } from '../contract'
-import { recorder } from './replay'
+import { recorder, replayTime } from './replay'
+
+test('the replay clock crosses contact once without freezing either actor', () => {
+  for (const quiet of [false, true]) {
+    for (const lead of [.1, .8]) {
+      assert.equal(replayTime(0, lead, quiet), -lead)
+      assert.equal(replayTime(1.45, lead, quiet), 0)
+      for (let i=1; i<=230; i++)
+        assert.ok(replayTime(i/60, lead, quiet) > replayTime((i-1)/60, lead, quiet))
+    }
+  }
+})
 
 test('the replay shows the impact pose and emits the stored contact once across a hold', () => {
   const tape = recorder()
