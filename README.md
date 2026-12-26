@@ -39,6 +39,7 @@ Or get the files from the [newest release](https://github.com/Waqar-743/Rival-As
 - Punches, kicks and flying attacks cut from recordings of real martial artists. Everybody has a 360° kick and a jumping kick
 - 9 arenas built on real panorama photographs and scanned ground
 - Ladder, single fight, two players and training
+- Two phones: fight a friend over one phone's Wi-Fi hotspot, without internet (Android app)
 - A leaderboard with each fighter's wins, losses and best winning streak
 - Slow-motion specials with a full 360° camera, and a replay after every round
 - Touch, keyboard, mouse and gamepad. Two players can share one phone, tablet or computer
