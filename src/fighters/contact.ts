@@ -7,6 +7,7 @@ import { clamp } from './rig'
 interface Sample {
   bind: T.Vector3
   p: T.Vector3
+  rigid: number
   weights: number[]
   palette: T.Vector4[]
 }
@@ -24,10 +25,10 @@ function probes(mesh: T.SkinnedMesh, pose: T.Vector4[], palette: () => void) {
   const coarse = new Set<number>()
   for (let i = 0; i < position.count; i++) {
     tmp.fromBufferAttribute(position, i).applyMatrix4(mesh.bindMatrix)
-    const key = cell(tmp, 46)
+    const key = cell(tmp, 36)
     if (seen.has(key)) continue
     seen.add(key)
-    const sample: Sample = { bind: tmp.clone(), p: new T.Vector3(), weights: [], palette: [] }
+    const sample: Sample = { bind: tmp.clone(), p: new T.Vector3(), rigid: -1, weights: [], palette: [] }
     for (let k = 0; k < 4; k++) {
       const w = skinWeight.getComponent(i,k)
       if (!w) continue
@@ -35,7 +36,8 @@ function probes(mesh: T.SkinnedMesh, pose: T.Vector4[], palette: () => void) {
       sample.weights.push(w)
       sample.palette.push(pose[j], pose[j+1])
     }
-    const large = cell(tmp, 32)
+    if (sample.weights.length === 1) sample.rigid = skinIndex.getX(i)
+    const large = cell(tmp, 25)
     if (!coarse.has(large)) {
       body.push(sample)
       coarse.add(large)
@@ -52,11 +54,20 @@ function probes(mesh: T.SkinnedMesh, pose: T.Vector4[], palette: () => void) {
       if (tmp.distanceToSquared(centres[b]) < (shoulder ? .16 : .125) ** 2) (parts[joint] ??= []).push(sample)
     }
   }
+  const rigidMatrices = bones.map(() => new T.Matrix4())
   function posePoints(list: Sample[], frame?: T.Matrix4) {
     mesh.skeleton.update()
     palette()
+    for (let i=0; i<bones.length; i++) {
+      const m = rigidMatrices[i].fromArray(mesh.skeleton.boneMatrices!, 16*i)
+      if (frame) m.premultiply(frame)
+    }
     for (let n = 0; n < list.length; n++) {
       const { bind, p, weights, palette } = list[n]
+      if (list[n].rigid >= 0) {
+        p.copy(bind).applyMatrix4(rigidMatrices[list[n].rigid])
+        continue
+      }
       real.copy(palette[0]).multiplyScalar(weights[0])
       dual.copy(palette[1]).multiplyScalar(weights[0])
       for (let k = 1; k < weights.length; k++) {
