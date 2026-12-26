@@ -82,7 +82,9 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   ok('starts', await open())
   const facts = await p.run('({ agent: navigator.userAgent, view: innerWidth + "x" + innerHeight, sharp: devicePixelRatio, secure: isSecureContext, canvas: __game.stage.renderer.domElement.width + "x" + __game.stage.renderer.domElement.height, touch: matchMedia("(pointer:coarse)").matches })')
   console.log(JSON.stringify(facts)); ok('landscape', +facts.view.split('x')[0] > +facts.view.split('x')[1], facts.view)
-  ok('no internet permission', !/android.permission.INTERNET/.test(adb('shell', 'dumpsys', 'package', APP)))
+  // the hotspot fight needs these four; anything more is a mistake
+  const asked = [...new Set(adb('shell', 'dumpsys', 'package', APP).match(/requested permissions:([\s\S]*?)install permissions:/)?.[1].match(/android\.permission\.\w+/g))].map((x) => x.split('.').pop()).sort().join()
+  ok('only the needed permissions', asked === 'ACCESS_NETWORK_STATE,INTERNET,VIBRATE,WAKE_LOCK', asked)
   await shot('title')
 
   await step('menus', async () => {
