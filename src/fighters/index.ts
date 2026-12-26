@@ -219,6 +219,10 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     if (low < 0) hip.position.y -= low
     if (opponent && reach) connect(opponent)
     if (preparing) return
+    for (const {arm,leg} of sides) {
+      leg.stabilize(dt)
+      arm.stabilize(dt)
+    }
     root.updateMatrixWorld(true)
     for (const s of strips) s.update(dt)
     if ('tick' in look) look.tick(dt)
@@ -612,22 +616,6 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     preparing = false
     reach = 0
   }
-  const priorBend = [new T.Vector3(), new T.Vector3()]
-  const along = new T.Vector3(), prior = new T.Vector3()
-  let frameTime = 0
-  // A nearly straight recording has no reliable bend plane. Transport
-  // the last knee around the new hip-to-ankle line before steering it.
-  function steer(leg: Limb, i: number, settle: number) {
-    along.subVectors(leg.goal, origin).normalize()
-    prior.copy(priorBend[i]).addScaledVector(along, -along.dot(priorBend[i]))
-    if (prior.lengthSq() < .00001) return
-    prior.normalize()
-    const pole = leg.pole
-    pole.addScaledVector(along, -along.dot(pole)).normalize()
-    const angle = Math.atan2(axis.crossVectors(prior,pole).dot(along), prior.dot(pole))
-    const limit = frameTime * 19 + settle * Math.PI
-    pole.copy(prior).applyAxisAngle(along, clamp(angle, -limit, limit))
-  }
   const swing = new T.Quaternion(), inverse = new T.Matrix4()
   // The event is on the first fixed tick crossing the beat. Work in seconds
   // around that tick so fast jabs and long spinning clips have the same apex.
@@ -706,7 +694,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
       const limb = kick ? leg : arm
       point(limb.upper, origin)
       limb.goal.copy(mark)
-      limb.goal.z -= (kick ? .105 : .065) + retreat * .8
+      limb.goal.z -= (kick ? .105 : .065) + retreat * (kick ? .32 : .8)
       if (!side) limb.goal.x += s * (m.kind === 'throw' ? .175 : .094)
       if (joint) {
         // Rotate the folded limb as a unit, preserving its elbow/knee angle.
@@ -729,7 +717,6 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
         }
         axis.set(s * (kick ? .75 : .48), kick ? 1 : -1, kick ? .26 : -.36)
         limb.pole.lerp(axis, aim)
-        if (kick && !preparing && aim < 1) steer(leg, i, ease(aim,.65,1))
         limb.solve()
       }
     }
@@ -750,7 +737,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
       follow.copy(delta)
     } else {
       delta.copy(recoil ? follow : approach)
-      delta.z -= retreat * (part === 'Fist' ? .72 : .91)
+      delta.z -= retreat * (part === 'Foot' ? 1.09 : part === 'Fist' ? .72 : .96)
     }
     delta.multiplyScalar(reach)
     for (const { leg } of sides) {
@@ -1121,12 +1108,6 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
   }
 
   function update(state: FighterState, other: FighterState | null, dt: number, rival?: FighterView) {
-    frameTime = dt
-    for (let i=0; i<2; i++) {
-      const leg = sides[i].leg
-      priorBend[i].copy(point(leg.upper,v)).add(point(leg.tip,v)).multiplyScalar(-.5).add(point(leg.lower,v))
-      priorBend[i].applyQuaternion(q.copy(root.quaternion).invert())
-    }
     opponent = rival
     const { pos, yaw, mode, modeTime, modeDuration, guarding, attack, vel, grounded } = state
     root.position.copy(pos)

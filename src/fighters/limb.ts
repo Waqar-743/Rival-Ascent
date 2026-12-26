@@ -66,6 +66,39 @@ export class Limb extends Chain {
     facing(this.below, hinge, this.lowRest).invert()
     this.thumb.crossVectors(hinge, this.below).normalize()
   }
+  private previous = new T.Vector3()
+  // Parallel transport the bend direction about the current reach axis.
+  // A straight limb has no unique bend plane. Limit rotation as the joint
+  // folds again, keeping both the end point and its orientation unchanged.
+  stabilize(dt: number) {
+    const { upper, lower, tip } = this
+    point(upper,S)
+    E.subVectors(point(lower,W),S)
+    z.subVectors(point(tip,W),S).normalize()
+    E.addScaledVector(z,-E.dot(z))
+    const radius = E.length()
+    if (radius < .008) return
+    E.divideScalar(radius)
+    c.copy(this.previous).addScaledVector(z,-this.previous.dot(z))
+    if (c.lengthSq() > .001 && dt > 0) {
+      c.normalize()
+      const angle = Math.atan2(n.crossVectors(c,E).dot(z),c.dot(E))
+      const limit = dt * Math.min(23, 4.2 / radius)
+      if (Math.abs(angle) > limit) {
+        const correction = clamp(angle,-limit,limit)-angle
+        held.setFromRotationMatrix(tip.matrixWorld)
+        root.setFromRotationMatrix(upper.parent!.matrixWorld)
+        step.setFromAxisAngle(z,correction)
+        E.applyQuaternion(step)
+        high.copy(step).multiply(root).premultiply(root.invert())
+        upper.quaternion.premultiply(high)
+        upper.updateMatrixWorld(true)
+        tip.quaternion.setFromRotationMatrix(lower.matrixWorld).invert().multiply(held)
+        tip.updateMatrixWorld(true)
+      }
+    }
+    this.previous.copy(E)
+  }
   /** Middle of the fist, or the ankle. */
   end(out: T.Vector3) {
     return this.grip ? out.copy(this.below).multiplyScalar(this.b).applyMatrix4(this.lower.matrixWorld) : point(this.tip, out)
