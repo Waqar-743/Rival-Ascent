@@ -2,6 +2,7 @@ import * as T from 'three'
 import type { Stage, Vec3 } from '../contract'
 import { film } from '../arena/film'
 import { loadBytes } from '../assets'
+import impactUrl from './impact.png?url'
 import url from './fx.avif?url'
 import table from './fx.json'
 
@@ -38,9 +39,13 @@ export const sheet = new T.Texture()
 sheet.flipY = false
 sheet.anisotropy = 2
 sheet.minFilter = T.LinearMipmapLinearFilter
+const impact = new T.Texture()
+impact.flipY = false
 export const sheetReady = (async () => {
   sheet.image = await createImageBitmap(new Blob([await loadBytes(url)], { type: 'image/avif' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
   sheet.needsUpdate = true
+  impact.image = await createImageBitmap(new Blob([await loadBytes(impactUrl)], { type: 'image/png' }), { colorSpaceConversion: 'none' })
+  impact.needsUpdate = true
   return sheet.image as ImageBitmap
 })()
 /** Texture coordinates of a cell, for meshes. */
@@ -69,7 +74,7 @@ export function createStream(stage: Stage) {
     blendSrc: T.OneFactor,
     blendDst: T.OneMinusSrcAlphaFactor,
     blendEquation: T.AddEquation,
-    uniforms: { sheet: { value: sheet }, ramp: { value: hues.map((h) => new T.Vector4(...(ramps[h] as [number, number, number, number]))) } },
+    uniforms: { impact: { value: impact }, sheet: { value: sheet }, ramp: { value: hues.map((h) => new T.Vector4(...(ramps[h] as [number, number, number, number]))) } },
     vertexShader: `
 attribute float soft;attribute vec4 uvs,tint,look;
 uniform vec4 ramp[${hues.length}];
@@ -81,11 +86,11 @@ void main(){
   gl_Position=projectionMatrix*eye;
 }`,
     fragmentShader: `
-uniform sampler2D sheet;
+uniform sampler2D sheet,impact;
 varying vec4 at,ink;varying vec3 how;varying vec2 low;varying vec4 hot;
 ${film}
 void main(){
-  vec3 t=max(vec3(0.),mix(texture2D(sheet,at.xy).rgb,texture2D(sheet,at.zw).rgb,how.x)*1.022-.022);
+  vec3 t=how.x<0. ? texture2D(impact,at.xy).rgb : max(vec3(0.),mix(texture2D(sheet,at.xy).rgb,texture2D(sheet,at.zw).rgb,how.x)*1.022-.022);
   float k=ink.a*smoothstep(-.001,low.y,low.x),a=t.r*k;
   vec3 c=film(ink.rgb*(.24+.76*t.g))*a+film(pow(vec3(t.b+1e-4),hot.rgb)*hot.a*how.z)*k;
   gl_FragColor=vec4(c,a*(1.-how.y));
@@ -133,6 +138,12 @@ void main(){
   }
   function layer(i: 0 | 1 | 2) {
     on = i
+  }
+  /** The electric burst of a big hit. It has its own picture, chosen by a negative frame blend. */
+  function bolt() {
+    turn = -1
+    x0 = x1 = y0 = y1 = 0
+    w0 = h0 = 1
   }
   function cell(name: Cell, frame = 0, loop = false) {
     const [x, y, w, h, n] = cells[name],
@@ -350,6 +361,7 @@ void main(){
     body,
     layer,
     cell,
+    bolt,
     still,
     sprite,
     post,

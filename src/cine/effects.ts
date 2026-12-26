@@ -56,7 +56,7 @@ const solid = (k: Kind): k is 'rock' | 'ice' | 'petal' | 'leaf' => k === 'rock' 
 export function effects(stage: Stage) {
   const air = createStream(stage),
     bits = createBits(stage),
-    { pen, line, ink, body, layer, cell, still, sprite, post, flat, beam, band, sweep, right, up } = air
+    { pen, line, ink, body, layer, cell, bolt, still, sprite, post, flat, beam, band, sweep, right, up } = air
   const light = new T.PointLight(0xffffff, 0, 8, 1.7)
   light.name = 'Lamp'
   stage.scene.add(light)
@@ -72,6 +72,7 @@ export function effects(stage: Stage) {
     glow = { at: vec(), color: new T.Color(), power: 0 }
   const pool = Array.from({ length: 460 }, () => ({
     kind: 'none' as Kind,
+    bolt: false,
     p: vec(),
     v: vec(),
     age: 0,
@@ -202,7 +203,8 @@ export function effects(stage: Stage) {
     lens.subVectors(stage.camera.position, o).normalize()
     p.set(o.x, o.y, o.z).addScaledVector(lens, 0.22)
     if (!quiet) {
-      const s = spawn('flash', p, big ? (guard ? 1.1 : star ? 1.35 : 1.9) : jab ? 0.55 : guard ? 0.6 : 0.85, big ? 0.2 : 0.11, hue, big ? 2 : 1.35)
+      const s = spawn('flash', p, big ? (guard ? 1.1 : star ? 1.35 : 1.5) : jab ? 0.55 : guard ? 0.6 : 0.85, big ? 0.2 : 0.11, hue, big ? (guard ? 2 : 1.25) : 1.35)
+      s.bolt = big && !guard
       s.turn *= 0.2
       shine(p, hue, big ? 17 : 6)
       if (glow.power < (big ? 14 : 5)) {
@@ -235,7 +237,7 @@ export function effects(stage: Stage) {
     switch (id) {
       case 'ember':
         for (let i = 0; i < 3; i++) {
-          const s = shade(fling(spawn('blast', i ? o : p, i ? 1.05 + 0.4 * random() : 1.9, i ? 0.95 : 0.8, 'fire', 2.3), i ? 1 : 0.1, 0.35), 0.09, 0.082, 0.078, 0.94)
+          const s = shade(fling(spawn('blast', i ? o : p, i ? 0.84 + 0.32 * random() : 1.22, i ? 0.95 : 0.8, 'fire', 2.3), i ? 1 : 0.1, 0.35), 0.09, 0.082, 0.078, 0.94)
           s.grow = 0.35
         }
         for (let i = 0; i < 34; i++) fling(spawn('mote', o, 0.018 + 0.02 * random(), 0.9 + 0.8 * random(), 'fire', 2.4), 2.6, 1.5)
@@ -1358,7 +1360,8 @@ export function effects(stage: Stage) {
         break
       case 'flash':
         layer(2)
-        cell('flash')
+        if (s.bolt) bolt()
+        else cell('flash')
         ink(k, 1, s.heat * (0.4 + k), s.hue)
         sprite(o, s.size * (0.72 + 0.5 * u), undefined, s.angle)
         break
