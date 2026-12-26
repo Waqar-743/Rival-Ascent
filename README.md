@@ -128,7 +128,13 @@ Android requires the `INTERNET` permission even for local UDP sockets. No server
 Turn on one phone’s Wi-Fi hotspot, connect the other phone to it and stay connected even if
 Android reports no internet. Choose **Host** on the sharing phone and **Join** on the other.
 If the automatic search fails, enter the address shown on the host. Each player picks a fighter,
-the host picks the arena and both press **Ready**. This build stops at the connected lobby.
+the host picks the arena and both press **Ready**. Each phone uses its own controls and camera.
+The first player to win two rounds wins the match. You can skip a replay on your phone while
+your rival watches theirs. Two-phone fights do not count on the leaderboard.
+
+Pausing stops both phones. If you switch apps, return within 15 seconds to keep playing.
+After the fight, choose **Rematch**, **Change fighters** or **Leave**. If both players want
+to keep playing and either picks **Change fighters**, both return to the lobby.
 
 Run `gradlew :app:peerTest` in the Android folder for the local UDP loopback test.
 
