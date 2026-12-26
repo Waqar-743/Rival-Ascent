@@ -18,9 +18,9 @@ const cap = (key: string, action: Action, label: string = action) => {
 }
 
 let keeping = false
-export function createControls(el: HTMLElement, host: UIHost, touch: boolean, two = false) {
+export function createControls(el: HTMLElement, host: UIHost, touch: boolean, two = false, linked = false) {
   if (!touch || !two) {
-    const one = createPanel(el, host, touch, 0)
+    const one = createPanel(el, host, touch, 0, false, linked)
     return { panels: [el] as HTMLElement[], dispose: one.dispose, update: one.update }
   }
   // Two players on one phone or tablet: everybody gets a stick and buttons on their own half.
@@ -60,7 +60,7 @@ export function build(el: HTMLElement, settings: Settings, touch: boolean): HTML
   return Array.from(el.querySelectorAll<HTMLElement>('[data-spot]'))
 }
 
-function createPanel(el: HTMLElement, host: UIHost, touch: boolean, side: Side, half = false) {
+function createPanel(el: HTMLElement, host: UIHost, touch: boolean, side: Side, half = false, linked = false) {
   const { input, settings } = host, api = input.touch
   const codes = settings.scheme === 'wasd' ? letters : arrows
   el.hidden = true
@@ -170,7 +170,7 @@ function createPanel(el: HTMLElement, host: UIHost, touch: boolean, side: Side, 
   return {
     dispose() { controller.abort(); reset() },
     update(m: MatchState, c: MatchConfig) {
-      const show = (touch || (settings.onScreen !== false && c.mode !== 'versus')) && m.phase === 'fight' && (input.uses?.(side) ?? input.device) !== 'gamepad'
+      const show = (touch || (settings.onScreen !== false && (linked || c.mode !== 'versus'))) && m.phase === 'fight' && (input.uses?.(side) ?? input.device) !== 'gamepad'
       if (round !== m.round) { rest(); round = m.round }
       if (visible !== show) {
         visible = show; el.hidden = !show

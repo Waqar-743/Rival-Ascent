@@ -1,4 +1,4 @@
-﻿import type { UIHost, GameEvent, MatchConfig, MatchState } from '../contract'
+﻿import type { UIHost, Side, GameEvent, MatchConfig, MatchState } from '../contract'
 import { STAR_MIN, STAR_MAX, CHARGE_SECONDS } from '../sim'
 import { FIGHTERS } from '../data'
 import { face, icon } from './art'
@@ -17,7 +17,9 @@ function remember(key: Tip) {
     localStorage.setItem('ra.' + key, '1')
   } catch {}
 }
-export function makeHud(el: HTMLElement, host: UIHost, pause: () => void) {
+export function makeHud(el: HTMLElement, host: UIHost, pause: () => void, local?: Side) {
+  // Input slot zero always belongs to this device. Simulation sides stay in host order.
+  const mine = local ?? 0, linked = local !== undefined
   el.innerHTML = `<div class="clock"></div><button class="pauseBtn" aria-label="Pause">${icon('pause')}</button><div class="announce" role="status"></div><div class="hint"></div><div class="touch"></div>`
   const get = (q: string) => el.querySelector<HTMLElement>(q)!
   const clock = get('.clock'),
@@ -45,8 +47,8 @@ export function makeHud(el: HTMLElement, host: UIHost, pause: () => void) {
   }
   function teach(m: MatchState, c: MatchConfig) {
     const now = performance.now(),
-      p = m.fighters[0],
-      r = m.fighters[1]
+      p = m.fighters[mine],
+      r = m.fighters[1 - mine]
     const idle = p.mode === 'free' && p.grounded && !p.guarding && !p.sprinting && p.charge < 0
     const range = FIGHTERS[p.id].moves.kick.range
     const near = (p.pos.x - r.pos.x) ** 2 + (p.pos.z - r.pos.z) ** 2 <= range * range
@@ -66,7 +68,7 @@ export function makeHud(el: HTMLElement, host: UIHost, pause: () => void) {
     }
     if (now < nextAt || !idle || subtitle?.textContent) return
     const pad = host.input.device === 'gamepad',
-      wasd = c.mode === 'versus' || host.settings.scheme === 'wasd'
+      wasd = (!linked && c.mode === 'versus') || host.settings.scheme === 'wasd'
     if (specialReady && p.energy >= 100 && !seen.has('special')) {
       current = 'special'
       hint.textContent =
@@ -88,11 +90,12 @@ export function makeHud(el: HTMLElement, host: UIHost, pause: () => void) {
   function side(i: number, c: MatchConfig) {
     const f = FIGHTERS[c.fighters[i]],
       box = document.createElement('div')
-    box.className = 'side s' + i
+    box.className = 'side s' + (mine ? 1 - i : i)
+    const labelText = linked ? (i === mine ? 'You' : 'Rival') : i ? (c.mode === 'versus' ? 'P2' : 'CPU') : 'P1'
     if (i && c.mode !== 'versus') box.classList.add('cpu')
     box.style.setProperty('--tone', f.color)
     box.innerHTML = `<div class="strip"><div class="avatar">${face(f.id)}<svg viewBox="0 0 100 100"><path d="M5 52A45 45 0 0 0 95 52" pathLength="100" fill="none" stroke="#fff9db" stroke-width="7"/></svg></div>
- <div class="bars"><div class="name">${f.name} <small>${i ? (c.mode === 'versus' ? 'P2' : 'CPU') : 'P1'}</small><b></b></div><div class="hp"><i></i><i></i></div><div class="energy"><i></i></div><em>Special ready</em></div></div>
+ <div class="bars"><div class="name">${f.name} <small>${labelText}</small><b></b></div><div class="hp"><i></i><i></i></div><div class="energy"><i></i></div><em>Special ready</em></div></div>
  <div class="combo"></div><div class="call"></div><div class="charge" hidden><strong></strong><div><i style="left:${STAR_MIN * 100}%;width:${(STAR_MAX - STAR_MIN) * 100}%"></i><u></u></div></div>`
     el.append(box)
     const q = (s: string) => box.querySelector<HTMLElement>(s)!
@@ -107,7 +110,7 @@ export function makeHud(el: HTMLElement, host: UIHost, pause: () => void) {
       combo = q('.combo'),
       call = q('.call')
     // the buttons of this player, if they are on the screen
-    const pads = controls!.panels[i]
+    const pads = controls!.panels[mine ? 1 - i : i]
     let h = -1,
       en = -1,
       st = -1,
@@ -155,7 +158,7 @@ export function makeHud(el: HTMLElement, host: UIHost, pause: () => void) {
         }
         if (a.attack?.star && !star) {
           flash(call, 'Star strike!')
-          if (!i) remember('star')
+          if (i === mine) remember('star')
         }
         star = !!a.attack?.star
       },
@@ -185,7 +188,7 @@ export function makeHud(el: HTMLElement, host: UIHost, pause: () => void) {
       return ended
     },
     tick(m: MatchState, c: MatchConfig, _dt: number) {
-      controls ??= createControls(layer, host, touch, c.mode === 'versus')
+      controls ??= createControls(layer, host, touch, !linked && c.mode === 'versus', linked)
       controls.update(m, c)
       ended = m.phase === 'matchEnd'
       if (!sides) {
@@ -199,14 +202,14 @@ export function makeHud(el: HTMLElement, host: UIHost, pause: () => void) {
       }
       sides[0].tick(m)
       sides[1].tick(m)
-      if (!training && m.fighters[0].energy >= 100) specialReady = true
+      if (!training && m.fighters[mine].energy >= 100) specialReady = true
       if (current || seen.size < 3) teach(m, c)
     },
     event(e: GameEvent) {
-      if (e.type === 'energyFull' && e.side === 0) specialReady = true
-      if (e.type === 'hit' && e.target === 0) hits++
-      if (e.type === 'parry' && e.side === 0) remember('guard')
-      if (e.type === 'specialStart' && e.side === 0) remember('special')
+      if (e.type === 'energyFull' && e.side === mine) specialReady = true
+      if (e.type === 'hit' && e.target === mine) hits++
+      if (e.type === 'parry' && e.side === mine) remember('guard')
+      if (e.type === 'specialStart' && e.side === mine) remember('special')
       switch (e.type) {
         case 'roundIntro':
           return flash(announce, e.final ? 'Final round' : 'Round ' + e.round)

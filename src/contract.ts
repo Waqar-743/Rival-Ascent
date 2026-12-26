@@ -280,7 +280,7 @@ export interface Director {
   startArena?(hero: FighterView, arena: ArenaView): void
   /** Fractions of the screen covered by menu panels; films keep their subject centred in what is left. */
   inset?: { left: number; bottom: number }
-  startMatch(a: FighterView, b: FighterView, arena: ArenaView): void
+  startMatch(a: FighterView, b: FighterView, arena: ArenaView, local?: Side): void
   /** Uses frames recorded by update() during the match. */
   startReplay(): void
   startVictory(winner: FighterView, loser: FighterView, knockout?: boolean): void

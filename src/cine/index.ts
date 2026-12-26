@@ -91,6 +91,7 @@ export function createDirector(stage: Stage, deferMatchFrame = false): Director 
     done = false,
     caption: Director['caption'] = null,
     disposed = false
+  let cameraOffset = 0
   let yaw = 0,
     axis = 0,
     span = 0,
@@ -520,7 +521,7 @@ export function createDirector(stage: Stage, deferMatchFrame = false): Director 
     mid.lerp(point, k)
     const swing = quiet ? 0 : 0.48 * sin((PI * ko) / 1.84) * sign
     const push = quiet ? 0 : sin((PI * cut) / 0.62)
-    const angle = axis + swing + orbit * push * (focusSide ? 1 : -1)
+    const angle = cameraOffset + axis + swing + orbit * push * (focusSide ? 1 : -1)
     const dist = hypot(dx, dz),
       depth = abs(dx * sin(angle) + dz * cos(angle)) * 0.5
     const tight = min(a.hp, b.hp) < 22 || max(a.combo, b.combo) > 1
@@ -645,7 +646,8 @@ export function createDirector(stage: Stage, deferMatchFrame = false): Director 
     startSelect(a) {
       start('select', a)
     },
-    startMatch(a, b, p) {
+    startMatch(a, b, p, local = 0) {
+      cameraOffset = local ? PI : 0
       start('match', a, b, p)
       tape.reset(a, b)
     },
