@@ -174,14 +174,6 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
       p = f.pos,
       v = f.vel,
       t = state.time
-    const c = yaw ? cos(yaw) : 1,
-      s = yaw ? sin(yaw) : 0,
-      x = i.x * c - i.y * s,
-      z = -i.x * s - i.y * c,
-      amount = x || z ? length(x, z) : 0
-    const dx = o.pos.x - p.x,
-      dz = o.pos.z - p.z,
-      d = length(dx, dz) || 1
     f.modeTime += dt
     if (t > m.comboEnd) f.combo = 0
     if (f.mode === 'down' && f.modeTime >= f.modeDuration) {
@@ -230,6 +222,17 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
         (prev.slot === 'kick' && prev.move !== 'air' && m.key === 'special' && f.energy === 100))
     if (!prev || (prev.u >= prev.hit && !prev.connected)) m.followUp = false
     if (cancel) mode(f, 'free')
+    // Attacks, stuns and falls don't steer. Only actions and sprints
+    // need distance to the opponent; ordinary walking uses the heading.
+    const free = f.mode === 'free'
+    const c = free && yaw ? cos(yaw) : 1,
+      s = free && yaw ? sin(yaw) : 0,
+      x = i.x * c - i.y * s,
+      z = -i.x * s - i.y * c,
+      amount = free && (x || z) ? length(x, z) : 0
+    const dx = o.pos.x - p.x,
+      dz = o.pos.z - p.z,
+      d = free && (m.key || i.sprint) ? length(dx, dz) || 1 : 1
     if (f.grounded) m.leapt = false
     if (f.mode === 'free' && !f.grounded && !m.leapt && (m.key === 'punch' || m.key === 'kick' || m.key === 'low')) {
       const mov = def.moves.air
@@ -319,7 +322,9 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
       const speed = def.speed * (f.guarding ? 0.24 : f.charge >= 0 ? 0.42 : f.sprinting ? 1.94 : 1)
       const ax = x * speed - v.x,
         az = z * speed - v.z,
-        k = Math.min(1, (dt * (!f.grounded ? 6 : amount ? 19 : 26)) / (length(ax, az) || 1))
+        limit = dt * (!f.grounded ? 6 : amount ? 19 : 26),
+        square = ax * ax + az * az,
+        k = square > limit * limit ? limit / sqrt(square) : 1
       v.x += k * ax
       v.z += k * az
       const turn = (f.sprinting ? atan2(v.x, v.z) : atan2(dx, dz)) - f.yaw
