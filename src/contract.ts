@@ -221,7 +221,9 @@ export interface FighterView {
   readonly id: FighterId
   readonly root: T.Group
   /** Poses the body from the state. dt is already time-scaled, so slow motion slows cloth and blends too. */
-  update(state: FighterState, opponent: FighterState | null, dt: number): void
+  update(state: FighterState, opponent: FighterState | null, dt: number, rival?: FighterView): void
+  /** World-space contact on the last posed body strike, null for ranged moves. */
+  readonly contact: T.Vector3 | null
   /** Cinematics only: plays a procedural performance instead of a state. t in seconds. */
   perform(emote: Emote, t: number, dt: number): void
   /** Cinematics only: a raw move clip at u 0..1, blended with the previous pose over ~0.1 s. */
@@ -284,6 +286,8 @@ export interface Director {
   startVictory(winner: FighterView, loser: FighterView): void
   /** Advance camera, vfx and the active film. rawDt is wall time. Returns the time scale the simulation should use. */
   update(rawDt: number, match: MatchState | null): number
+  /** Finish the match frame after both poses and events are available. */
+  present(match: MatchState, scale: number): void
   event(e: GameEvent): void
   /** True when a walkout / replay / victory film has finished, or after skip(). */
   readonly done: boolean

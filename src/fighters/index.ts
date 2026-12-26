@@ -6,6 +6,7 @@ import { FIGHTERS } from '../data'
 import { loadBytes } from '../assets'
 import { dress } from './surface'
 import { unfold } from './skin'
+import { contactProbe } from './contact'
 import { Footwork } from './footwork'
 import { Limb } from './limb'
 import { Strip, type StripData } from './strip'
@@ -48,6 +49,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
   const body = scene.userData as { hinge: Record<string, number[]>; sole: number; k: number; lift: number; origin: number[]; palm: number; hand: number; strips?: StripData[] }
   unfold(mesh, body.origin)
   const look = dress(id, mesh, opts?.variant ?? 0)
+  const probe = contactProbe(root, mesh, look.pose.value, look.palette)
   const { setFlash, setVeil } = look
   mesh.customDepthMaterial = look.depth
   mesh.castShadow = mesh.receiveShadow = true
@@ -133,9 +135,11 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
   }
   const stanceBlend = .124
   let switchingGuard = false
+  let opponent: FighterView | undefined, reach = 0, retreat = 0, side = 0, part = ''
   function begin(key: string | number, clip: number | string, u: number, dt: number) {
+    reach = 0
     if (last !== key) {
-      age = last === '' ? 1 : /^(stun|down)/.test(String(key)) ? 0.026 : 0
+      age = last === '' ? 1 : 0
       capture(from)
       switchingGuard = (last === 'free' || last === 'guard') && (key === 'free' || key === 'guard')
       last = key
@@ -181,6 +185,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     }
     const low = floor() + Math.max(0, root.position.y)
     if (low < 0) hip.position.y -= low
+    if (opponent && reach) connect(opponent)
     root.updateMatrixWorld(true)
     for (const s of strips) s.update(dt)
     if ('tick' in look) look.tick(dt)
@@ -519,22 +524,106 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     }
     const palm = crane || brass || dusk || a.clip === 'twin-palms'
     if (!kick) for (const { arm, s: n } of sides) if (n === s || a.clip === 'twin-palms') arm.hold(now.joint ? rest : 1, palm && !now.joint ? 1.05 : 0, last ? pulse(u, 0.08, hit - 0.05, hit + 0.12, hit + 0.34) : touch)
-    if (!touch || now.joint || front > 2 || now.limb === 'chest') return
-    // Near contact the limb reaches for the rival instead of the air the recorded athlete hit.
-    const { leg, arm } = sides[s > 0 ? 1 : 0],
-      limb = kick ? leg : arm
-    if (kick) point(leg.tip, v)
-    else arm.end(v)
-    const rise = other ? other.pos.y - state.pos.y : 0,
-      [low, high] = m.kind === 'low' ? [0.1, 0.45] : m.kind === 'high' || !last ? [1.26, 1.6] : [0.86, 1.3]
-    limb.goal.set(clamp(x, -0.4, 0.4) + 0.3 * clamp(v.x - x, -0.4, 0.4), clamp(v.y, low + rise, high + rise), front - (kick ? 0.07 : 0.03)).sub(v)
-    const far = limb.goal.length()
-    limb.goal.multiplyScalar(Math.min(1, 0.42 / Math.max(far, 0.001))).add(v)
-    // keep the elbow or knee on the side where it is
-    point(limb.upper, limb.pole).add(v).multiplyScalar(-0.5)
-    limb.pole.add(point(limb.lower, v))
-    if (limb.pole.lengthSq() < 0.0009) limb.pole.set(0, kick ? 1 : -1, 0.2)
-    limb.solve(touch)
+  }
+  const mark = new T.Vector3(), origin = new T.Vector3(), axis = new T.Vector3()
+  const swing = new T.Quaternion(), inverse = new T.Matrix4()
+  // The event is on the first fixed tick crossing the beat. Work in seconds
+  // around that tick so fast jabs and long spinning clips have the same apex.
+  function target(state: FighterState, other: FighterState, rival: FighterView) {
+    const a = state.attack!, m = def.moves[a.move]
+    if (a.slot === 'special' && (big || brass || dusk || pollen || rime)) return
+    const clip = typeof a.clip === 'string' ? MOTIONS[a.clip] : null
+    const beat = clip ? blow(clip, a.u) : null
+    const time = (a.u - (beat?.hit ?? a.hit)) * state.modeDuration - .004
+    const quick = !!clip?.beats && beat !== clip
+    const span = quick ? .156 : .195
+    if (abs(time) >= span || other.mode === 'rising') return
+    const dx = other.pos.x - state.pos.x, dz = other.pos.z - state.pos.z
+    const range = Math.hypot(dx,dz)
+    const forward = dx * sin(state.yaw) + dz * cos(state.yaw)
+    const weight = ease(range, m.range + .17, m.range) * ease(forward / (range || 1), .34, .56)
+    if (!weight) return
+    const socket = beat?.limb ?? m.limb
+    const kick = socket.startsWith('foot'), joint = beat?.joint
+    part = socket === 'chest' ? 'Arm' : joint ? kick ? 'Shin' : 'Fore' : kick ? 'Foot' : 'Fist'
+    side = part === 'Arm' || m.kind === 'throw' || a.clip === 'twin-palms' || a.clip === 'dropkick' ? 0 : socket.endsWith('R') ? 1 : -1
+    reach = weight * ease(abs(time), span, .088)
+    retreat = .175 * ease(abs(time), 0, .081)
+    root.updateMatrix()
+    inverse.copy(root.matrix).invert()
+    const high = quick || m.kind === 'high'
+    mark.copy(other.pos).applyMatrix4(inverse)
+    mark.y += high ? 1.42 : a.clip === 'twin-palms' || joint ? 1.01 : 1.1
+    mark.z -= other.id === 'basalt' || other.id === 'brass' ? .24 : .175
+    if (m.kind === 'low') {
+      // Pick the leading shin in attack space, including a changed stance.
+      for (let i = 0; i < 2; i++) {
+        rival.socket(i ? 'footR' : 'footL', v).applyMatrix4(inverse)
+        if (!i || v.z < mark.z) mark.copy(v)
+      }
+      mark.y = .26 + other.pos.y - state.pos.y
+      mark.z -= .11
+    } else if (other.guarding && !a.star) {
+      rival.socket('fistR', mark).applyMatrix4(inverse)
+      rival.socket('fistL', v).applyMatrix4(inverse)
+      if (v.z < mark.z) mark.copy(v)
+    }
+    const aim = weight * ease(abs(time), span, .034)
+    if (part === 'Arm') {
+      spine.rotateX((big ? .51 : .31) * aim)
+      hip.position.y -= (big ? .19 : .105) * aim
+    } else if (joint && brass) {
+      spine.rotateX(.22 * aim)
+      hip.position.y -= .1 * aim
+    }
+    top.updateMatrixWorld(true)
+    if (part === 'Arm') return
+    for (let i = 0; i < 2; i++) {
+      const { s, arm, leg } = sides[i]
+      if (side && s !== side) continue
+      const limb = kick ? leg : arm
+      point(limb.upper, origin)
+      limb.goal.copy(mark)
+      limb.goal.z -= (kick ? .105 : .065) + retreat * .8
+      if (!side) limb.goal.x += s * (m.kind === 'throw' ? .175 : .094)
+      if (joint) {
+        // Rotate the folded limb as a unit, preserving its elbow/knee angle.
+        axis.subVectors(point(limb.lower,v),origin).normalize()
+        swing.setFromUnitVectors(axis, limb.goal.sub(origin).normalize())
+        q.setFromRotationMatrix(limb.upper.parent!.matrixWorld)
+        swing.multiply(q).premultiply(q.invert()).multiply(limb.upper.quaternion)
+        limb.upper.quaternion.slerp(swing,aim)
+        limb.upper.updateMatrixWorld(true)
+      } else {
+        limb.pole.copy(origin).add(limb.end(v)).multiplyScalar(-.5).add(point(limb.lower,v))
+        if (limb.pole.lengthSq() < .001) limb.pole.set(s*.28,kick ? 1 : -1,.2)
+        limb.solve(aim)
+      }
+    }
+  }
+
+  // Match skin after wrist roll and ankle limits. Move the seat, never the
+  // bone lengths. Re-solve supports under the shifting hips.
+  function connect(rival: FighterView) {
+    root.matrixWorld.copy(root.matrix)
+    top.updateMatrixWorld(true)
+    const delta = probe.align(rival, part, side, retreat).multiplyScalar(reach)
+    for (const { leg } of sides) {
+      point(leg.tip, leg.goal)
+      leg.pole.copy(point(leg.upper,v)).add(leg.goal).multiplyScalar(-.5).add(point(leg.lower,v))
+    }
+    if (turn) delta.applyQuaternion(q.copy(turn.quaternion).invert())
+    hip.position.add(delta)
+    top.updateMatrixWorld(true)
+    for (const { leg, s } of sides) {
+      if ((part === 'Foot' || part === 'Shin') && (!side || side === s)) continue
+      if (leg.goal.y > sole + .115) continue
+      if (leg.pole.lengthSq() < .001) leg.pole.set(s*.3,0,1)
+      leg.solve()
+      leg.settle()
+    }
+    const low = floor() + Math.max(0, root.position.y)
+    if (low < 0) hip.position.y -= low
   }
   function charge(k: number, dt: number, speed: number, dx: number, dz: number) {
     const side = def.moves.kick.limb === 'footR' ? 1 : -1
@@ -560,8 +649,9 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     const caught = mode === 'grabbed',
       low = hitKind === 'low',
       high = hitKind === 'high'
-    // The blow shows at once: the pose is already bent while both bodies hold still at contact.
+    // Let the head lead on a high hit and the pelvis lead on a sweep.
     const recoil = caught ? 1 : (0.66 + 0.6 * hitForce) * mix(0.6, 1, ease(modeTime, 0, 0.05)) * ease(u, 1, 0.34)
+    const snap = pulse(modeTime, 0, .046, .061, .19) * hitForce
     const twist = (caught ? (abs(lateral) > 0.13 ? lateral : 0.4) : -0.62 * hitTurn) * recoil
     hip.position.y -= recoil * (low ? 0.24 : 0.074)
     hip.position.z -= recoil * 0.095
@@ -576,7 +666,12 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     if (rime) spine.rotateZ(-0.24 * recoil)
     chest.rotateY(0.62 * twist)
     head.rotateY((high ? 0.95 : 0.42) * twist)
-    if (high) head.rotateZ(-0.62 * twist)
+    if (high) {
+      head.rotateZ(-0.62 * twist)
+      head.rotateX(-.26 * snap)
+      head.rotateY(-hitTurn * .3 * snap)
+    } else if (low) hip.position.y -= .07 * snap
+    else chest.rotateX(.28 * snap)
     head.rotateX(recoil * (high ? -0.42 : 0.2))
     top.updateMatrixWorld(true)
     for (let i = 0; i < 2; i++) {
@@ -774,7 +869,8 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     finish(dt, 0.24)
   }
 
-  function update(state: FighterState, other: FighterState | null, dt: number) {
+  function update(state: FighterState, other: FighterState | null, dt: number, rival?: FighterView) {
+    opponent = rival
     const { pos, yaw, mode, modeTime, modeDuration, guarding, attack, vel, grounded } = state
     root.position.copy(pos)
     root.rotation.set(0, yaw, 0)
@@ -881,6 +977,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
       }
       gait(dt, speed, dx, dz, false, guarding, state.sprinting)
     }
+    if (attack && other && rival) target(state, other, rival)
     finish(dt, attack ? (typeof attack.clip === 'string' ? 0.1 : 0.075) : mode === 'stun' ? 0.043 : stanceBlend)
   }
   function pose(clip: number | string, u: number, dt: number) {
@@ -904,5 +1001,5 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     mesh.skeleton.dispose()
   }
   root.updateMatrixWorld(true)
-  return { id, root, perform, update, pose, socket, capture, apply, setFlash, setVeil, dispose }
+  return { id, root, get contact() { return reach ? probe.seam : null }, perform, update, pose, socket, capture, apply, setFlash, setVeil, dispose }
 }

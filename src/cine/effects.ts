@@ -1,4 +1,4 @@
-﻿import * as T from 'three'
+import * as T from 'three'
 import type { ArenaView, FighterId, FighterView, GameEvent, MoveKey, Stage, Vec3 } from '../contract'
 import { lamp } from '../arena/lamp'
 import { ambient } from '../arena/pack'
@@ -201,7 +201,7 @@ export function effects(stage: Stage) {
   }
   function burst(o: Vec3, hue: Hue, big = false, guard = false, jab = false, id?: FighterId, star = false, dir?: Vec3) {
     lens.subVectors(stage.camera.position, o).normalize()
-    p.set(o.x, o.y, o.z).addScaledVector(lens, 0.22)
+    p.set(o.x, o.y, o.z).addScaledVector(lens, 0.02)
     const low = stage.quality === 'low'
     if (!quiet) {
       const s = spawn('flash', p, big ? (guard ? 1.1 : star ? 1.35 : 1.5) : jab ? 0.55 : guard ? 0.6 : 0.85, big ? 0.2 : 0.11, hue, big ? (guard ? 2 : 1.25) : 1.35)

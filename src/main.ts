@@ -296,6 +296,7 @@ function frame(now: number) {
   last = now
   step(raw)
 }
+const pending: GameEvent[] = []
 function step(raw: number) {
   ui.update(raw)
   if (paused) { audio.update(raw, 0); stage.render(0); return }
@@ -308,13 +309,37 @@ function step(raw: number) {
     const dt = raw * scale
     accumulator = Math.min(accumulator + dt, 0.1)
     // The round-end pose holds until the wipe has covered it.
-    while (accumulator >= STEP && !(cut && state.phase === 'roundEnd' && state.phaseTime > 0.86)) {
+    while (scale > 0 && accumulator >= STEP && !(cut && state.phase === 'roundEnd' && state.phaseTime > 0.86)) {
       accumulator -= STEP
       match!.step(input.read(0), director.cameraYaw, config!.mode === 'versus' ? input.read(1) : undefined)
+      // Present the exact crossing before advancing the next tick, even
+      // when a long render frame has accumulated several simulation steps.
+      const events = match!.drain()
+      if (events.length) {
+        pending.push(...events)
+        if (events.some(e => e.type === 'hit' || e.type === 'block' || e.type === 'grab' || e.type === 'parry')) break
+      }
     }
-    for (const e of match!.drain()) onEvent(e)
-    views[0].update(state.fighters[0], state.fighters[1], dt)
-    views[1].update(state.fighters[1], state.fighters[0], dt)
+    const [a,b] = state.fighters
+    if (dt > 0) {
+      // Resolve the receiving stance before aiming the blow at it.
+      const first = a.attack && !b.attack ? 1 : 0
+      views[first].update(state.fighters[first], state.fighters[1-first], dt, views[1-first])
+      views[1-first].update(state.fighters[1-first], state.fighters[first], dt, views[first])
+    }
+    for (const e of pending) {
+      if (e.type === 'hit' || e.type === 'block') {
+        const p = views[e.side].contact
+        const attack = state.fighters[e.side].attack
+        if (p && attack && (attack.slot === e.slot || attack.slot === 'special' && e.slot === 'punch')) {
+          onEvent({ ...e, pos: { x: p.x, y: p.y, z: p.z } })
+          continue
+        }
+      }
+      onEvent(e)
+    }
+    pending.length = 0
+    director.present(state, scale)
     stats.seconds += flow === 'match' ? dt : 0
     ui.hud(state, config!, raw)
     ui.subtitle(settings.captions ? audio.caption : null)

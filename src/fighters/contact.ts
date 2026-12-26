@@ -1,0 +1,111 @@
+import * as T from 'three'
+import type { FighterView } from '../contract'
+import { clamp } from './rig'
+
+// A coarse surface in bind space. Each sample keeps its original skin weights,
+// including seams between two bones. No mesh traversal in the animation loop.
+interface Sample {
+  bind: T.Vector3
+  p: T.Vector3
+  index: number
+}
+const surfaces = new WeakMap<T.Group, ReturnType<typeof probes>>()
+const real = new T.Vector4(), dual = new T.Vector4(), rot = new T.Quaternion()
+const local = new T.Matrix4(), box = new T.Box3(), tmp = new T.Vector3()
+
+function probes(mesh: T.SkinnedMesh, pose: T.Vector4[], palette: () => void) {
+  const { bones, boneInverses } = mesh.skeleton
+  const { position, skinIndex, skinWeight } = mesh.geometry.attributes
+  const parts: Record<string, Sample[]> = {}
+  const centres = boneInverses.map(m => new T.Vector3().setFromMatrixPosition(m.clone().invert()))
+  const seen = new Set<number>(), body: Sample[] = []
+  const cell = (p: T.Vector3, k: number) => Math.round(k*p.x)*65536 + Math.round(k*p.y)*256 + Math.round(k*p.z)
+  const coarse = new Set<number>()
+  for (let i = 0; i < position.count; i++) {
+    tmp.fromBufferAttribute(position, i).applyMatrix4(mesh.bindMatrix)
+    const key = cell(tmp, 46)
+    if (seen.has(key)) continue
+    seen.add(key)
+    const sample = { bind: tmp.clone(), p: new T.Vector3(), index: i }
+    const large = cell(tmp, 32)
+    if (!coarse.has(large)) {
+      body.push(sample)
+      coarse.add(large)
+    }
+    let j = 0
+    for (let k = 1; k < 4; k++) if (skinWeight.getComponent(i,k) > skinWeight.getComponent(i,j)) j = k
+    const name = bones[skinIndex.getComponent(i,j)].name
+    if (/^(Fist|Foot)/.test(name)) (parts[name] ??= []).push(sample)
+    for (let b = 0; b < bones.length; b++) {
+      const joint = bones[b].name
+      if (!/^(Arm|Fore|Shin)/.test(joint)) continue
+      const shoulder = joint.startsWith('Arm')
+      if (!(shoulder && name === 'Chest') && (!name.endsWith('1') || name.endsWith('-1') !== joint.endsWith('-1'))) continue
+      if (tmp.distanceToSquared(centres[b]) < (shoulder ? .16 : .125) ** 2) (parts[joint] ??= []).push(sample)
+    }
+  }
+  function posePoints(list: Sample[], frame?: T.Matrix4) {
+    mesh.skeleton.update()
+    palette()
+    for (let n = 0; n < list.length; n++) {
+      const { bind, p, index } = list[n]
+      real.set(0,0,0,0)
+      dual.set(0,0,0,0)
+      for (let k = 0; k < 4; k++) {
+        const w = skinWeight.getComponent(index,k)
+        if (!w) continue
+        const j = 2 * skinIndex.getComponent(index,k)
+        real.addScaledVector(pose[j], w)
+        dual.addScaledVector(pose[j+1], w)
+      }
+      const scale = 1 / real.length()
+      const { x,y,z,w } = real.multiplyScalar(scale), b = dual.multiplyScalar(scale)
+      tmp.set(w*b.x-b.w*x+y*b.z-z*b.y, w*b.y-b.w*y+z*b.x-x*b.z, w*b.z-b.w*z+x*b.y-y*b.x)
+      p.copy(bind).applyQuaternion(rot.set(x,y,z,w)).addScaledVector(tmp,2)
+      if (frame) p.applyMatrix4(frame)
+    }
+  }
+  return { parts, body, posePoints }
+}
+
+export function contactProbe(root: T.Group, mesh: T.SkinnedMesh, pose: T.Vector4[], palette: () => void) {
+  const self = probes(mesh, pose, palette)
+  surfaces.set(root, self)
+  const seam = new T.Vector3(), shift = new T.Vector3()
+  function align(rival: FighterView, part: string, side: number, retreat: number) {
+    const other = surfaces.get(rival.root)!
+    local.copy(root.matrixWorld).invert()
+    other.posePoints(other.body, local)
+    let cost = Infinity
+    // Find the first opposing surfaces along the line of attack. Penalise
+    // tangential separation so the strike doesn't jump across empty space.
+    for (let s = -1; s <= 1; s += 2) {
+      if (side && s !== side) continue
+      const samples = self.parts[part + s]
+      self.posePoints(samples)
+      box.makeEmpty()
+      for (let i = 0; i < samples.length; i++) box.expandByPoint(samples[i].p)
+      box.expandByScalar(.15)
+      for (let j = 0; j < other.body.length; j++) {
+        const b = other.body[j].p
+        if (b.x < box.min.x || b.x > box.max.x || b.y < box.min.y || b.y > box.max.y) continue
+        for (let i = 0; i < samples.length; i++) {
+          const a = samples[i].p
+          const x = b.x - a.x, y = b.y - a.y, z = b.z - a.z
+          const score = z + 32 * (x*x + y*y)
+          if (score >= cost) continue
+          cost = score
+          shift.set(x, y, z + .019 - retreat)
+          seam.copy(b)
+        }
+      }
+    }
+    if (!isFinite(cost)) return shift.set(0,0,0)
+    shift.x = clamp(shift.x * .68, -.1, .1)
+    shift.y = clamp(shift.y * .55, 0, .07)
+    shift.z = clamp(shift.z, -.65, .64)
+    seam.applyMatrix4(root.matrixWorld)
+    return shift
+  }
+  return { align, seam }
+}

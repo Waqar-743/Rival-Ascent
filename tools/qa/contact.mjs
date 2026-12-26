@@ -1,4 +1,4 @@
-﻿// From game: node tools/qa/contact.mjs [--ref=eb9bc4a] [--ids=ember,tide] [--no-pics] [--end-only] [--no-end]
+// From game: node tools/qa/contact.mjs [--ref=eb9bc4a] [--ids=ember,tide] [--no-pics] [--end-only] [--no-end]
 // The ref pins TS/JSON in memory. Binary assets must still match the revision.
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -322,7 +322,7 @@ async function setup({W,H,pics}){
         const command=neutral()
         if(j===0)command[input]=true
         match.step(command,0)
-        view.update(s,o,dt);target.update(o,s,dt)
+        target.update(o,s,dt);view.update(s,o,dt,target)
         const hit=match.drain().find(e=>e.type==='hit')
         if(!hit || (id==='slate' && hit.move!=='cross') || ++count!==hitIndex)continue
         const query=surface(skin(target)), result={gap:Infinity,body:new V(),strike:new V()}
@@ -357,6 +357,8 @@ async function setup({W,H,pics}){
             // Force the contact separation, not the input distance. Isolate each hit from previous recoil.
             const duration=m.duration*(key==='kick'?.84:1),hit=tap?beat.hit:m.hit
             const attack={move:key,slot:m.slot,clip:m.clip,hit:m.hit,u:0,connected:false,travel:0,chain:0,star:key==='star',power:key==='star'?.8:0}
+            rival.view.root.position.copy(o.pos)
+            rival.view.root.updateMatrixWorld(true)
             view.update(s,o,.15)
             Object.assign(s,{mode:'attack',modeDuration:duration,attack})
             const jump=key==='air'
@@ -365,7 +367,7 @@ async function setup({W,H,pics}){
             while(s.modeTime+dt<hit*duration){
               n++;s.modeTime+=dt;attack.u=s.modeTime/duration
               if(jump){s.vel.y-=14*dt;s.pos.y+=s.vel.y*dt}
-              if(s.modeTime+12*dt<hit*duration)view.update(s,o,dt)
+              if(s.modeTime+12*dt<hit*duration)view.update(s,o,dt,rival.view)
             }
             // Run both sides of the event in 120 Hz increments on the same attack object.
             const before=s.modeTime, preY=s.pos.y,preV=s.vel.y
@@ -392,16 +394,16 @@ async function setup({W,H,pics}){
                 s.modeTime=before+(k+1)*dt;attack.u=s.modeTime/duration
                 if(jump)s.pos.y=preY+(k+1)*dt*(preV-7*dt*(k+2))
               }
-              view.update(s,o,dt)
+              view.update(s,o,dt,rival.view)
               if(k!==0){candidates.push({k,dist:measure(probes).gap,pose:view.capture()});continue}
-              const pos=event.pos?new V().copy(event.pos):null
+              const pos=event.pos?new V().copy(view.contact??event.pos):null
               if(pos)pos.z-=d
               contact=measure(patch,pos)
               if(contact.gap<0 && isFinite(contact.error))contact.body.copy(contact.touch)
-              // Same side-on lens at six metres. burst() moves the flash 22 cm down the view ray.
-              const flash=pos?.clone().addScaledVector(new V(-6,1.05,-d/2).sub(pos).normalize(),.22)
+              // Same side-on lens at six metres. burst() moves the flash 2 cm down the view ray.
+              const flash=pos?.clone().addScaledVector(new V(-6,1.05,-d/2).sub(pos).normalize(),.02)
               const row={id,move:tap?'special-'+(i+1):key,rival:rival.id,band,rangeCm:cm(d),type,limb,step:n+1,u:+attack.u.toFixed(6),gapCm:cm(contact.gap),
-                strikeY:cm(contact.strike.y),bodyY:cm(contact.body.y),targetY:pos?cm(pos.y):null,deltaMs:null,fxCm:pos?cm(pos.distanceTo(contact.body)):null,flashCm:flash?cm(flash.distanceTo(contact.body)):null,sideCm:pos?cm(Math.hypot(pos.y-contact.body.y,pos.z-contact.body.z)):null,
+                strikeY:cm(contact.strike.y),bodyY:cm(contact.body.y),targetY:event.pos?cm(event.pos.y):null,deltaMs:null,fxCm:pos?cm(pos.distanceTo(contact.body)):null,flashCm:flash?cm(flash.distanceTo(contact.body)):null,sideCm:pos?cm(Math.hypot(pos.y-contact.body.y,pos.z-contact.body.z)):null,
                 bestCm:null,gripToSlamMs:null,slamFxY:null}
               rows.push(row)
               if(pics && rival.id==='ember'){

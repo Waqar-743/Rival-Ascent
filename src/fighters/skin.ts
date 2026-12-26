@@ -20,6 +20,9 @@ export function flesh(mesh: T.SkinnedMesh) {
   const fill = (renderer: T.WebGLRenderer) => {
     if (stamp === renderer.info.render.frame) return
     stamp = renderer.info.render.frame
+    palette()
+  }
+  function palette() {
     const from = mesh.skeleton.boneMatrices as Float32Array
     for (const i of order) {
       q.setFromRotationMatrix(m.fromArray(from, i * 16))
@@ -59,7 +62,7 @@ vec3 flesh=(bindMatrix*vec4(transformed,1.)).xyz;
 flesh=spin(real,flesh)+2.*(real.w*dual.xyz-dual.w*real.xyz+cross(real.xyz,dual.xyz));
 transformed=(bindMatrixInverse*vec4(flesh,1.)).xyz;`,
       )
-  return { pose, vertex }
+  return { pose, vertex, palette }
 }
 
 /**

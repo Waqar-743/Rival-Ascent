@@ -28,7 +28,7 @@ const glow: Partial<Record<FighterId, string>> = {
 export function dress(id: FighterId, mesh: T.SkinnedMesh, variant: number) {
   const material = mesh.material as T.MeshStandardMaterial,
     depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking }),
-    { pose, vertex } = flesh(mesh)
+    { pose, vertex, palette } = flesh(mesh)
   material.side = T.DoubleSide // thin cloth is a sheet with two faces
   material.shadowSide = T.FrontSide
   material.normalScale.y = Math.abs(material.normalScale.y) // the loader turns bumps upside down for shapes without tangents; ours are made for three's own way
@@ -87,6 +87,7 @@ outgoingLight=outgoingLight*(1.+flash)+smoothstep(.4,1.,edge)*tint*flash*.55;
   return {
     material,
     depth,
+    pose, palette,
     tick(dt: number) {
       clock.value += dt
     },

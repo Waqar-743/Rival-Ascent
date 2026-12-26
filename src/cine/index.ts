@@ -1,4 +1,4 @@
-﻿import * as T from 'three'
+import * as T from 'three'
 import type {
   Director,
   ArenaView,
@@ -560,7 +560,6 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
       shot(mid, mid.y, angle, height, span * (1 - zoom), fov, 0, 0.22 * push, depth + 1.55)
     }
     for (let i = 0; i < 2; i++) cloak(views[i], m.fighters[i].attack?.move, m.fighters[i].attack?.u ?? 0, i === focusSide ? 0 : thin)
-    tape.record(m, views)
     vfx.begin(t, quiet)
     const flow =
       hero > 0 && !quiet
@@ -752,9 +751,15 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
           if (!flash) hitSide = -1
         }
       }
+      if (mode === 'match') return scale
       for (let i = 0; i < views.length; i++) vfx.shadow(views[i])
       vfx.end(dt * (mode === 'replay' && scale === 0 ? 0.045 : max(0.13, scale)))
       return scale
+    },
+    present(m, scale) {
+      tape.record(m, views)
+      for (let i = 0; i < views.length; i++) vfx.shadow(views[i])
+      vfx.end(dt * max(.13, scale))
     },
     dispose() {
       if (disposed) return
