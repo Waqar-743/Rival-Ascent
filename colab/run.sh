@@ -34,10 +34,6 @@ from huggingface_hub import snapshot_download
 snapshot_download('microsoft/TRELLIS.2-4B', local_dir=os.environ['T2_WEIGHTS'], allow_patterns=['pipeline.json', 'ckpts/shape_dec*', 'ckpts/tex_dec*'])
 P
   say "shapes"; py cpu3d.py decode "$K/data/latents" $RA/raw --ids $ids | grep -E "saved|_OK|rror"
-  if [[ " $names " == *" dusk "* ]]; then # his head is shaped after another fighter's
-    say "head for dusk"; [ -f $RA/raw/slate_42.raw.npz ] || py cpu3d.py decode "$K/data/latents" $RA/raw --ids slate_42 | grep -E "saved|rror"
-    [ -f $RA/raw/dusk_42.before.npz ] || py graft.py $RA/raw dusk_42 | grep -E "GRAFT|rror"
-  fi
   say "light meshes with baked surface"; py cpu3d.py bake $RA/raw $RA/fighters --ids $ids | grep -E "done|low|sheets|leaked|_OK|rror"
   say "photographs onto the models"; py photo.py $RA/fighters "$PHOTOS" $ids | grep -E "photo done|laid|_OK|rror"
   say "skeleton and moves"

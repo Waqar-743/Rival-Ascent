@@ -64,6 +64,7 @@ SHAPES = {'eyes': ['M-.94,.166 Q-.5,-.02 -.09,-.297 Q-.3,-.43 -.55,-.40 Q-.86,-.
 def shape(name, N=512):
     """Emblem drawn from curves: first outline filled, the next ones cut out."""
     im = np.zeros((N * 2, N * 2), np.uint8)
+    if name == 'moon': cv2.circle(im, (N, N), int(.94 * N), 255, -1, cv2.LINE_AA); cv2.circle(im, (N, int(.62 * N)), int(.7 * N), 0, -1, cv2.LINE_AA); return cv2.resize(im, (N, N), interpolation=cv2.INTER_AREA).astype(np.float32) / 255
     add = True
     for j, d in enumerate(SHAPES[name]):
         if d == '+': add = True; continue
@@ -82,7 +83,11 @@ def fix(ops, p, n, out, orm=None, raw=None, bumps=None):
     With "raw" the colour test looks at the model before the photograph went on: hair and skin are further apart there."""
     for o in ops:
         if 'decal' in o:
-            g = o.get('dir', 1); M = shape(o['decal']); r = o['size']; u = (p[:, 0] - o['at'][0]) * g / r * .5 + .5; v = .5 - (p[:, 1] - o['at'][1]) / r * .5; k = tile(M, u * 512 - .5, v * 512 - .5) * (np.abs(u - .5) < .5) * (np.abs(v - .5) < .5) * step(.15, .4, n[:, 2] * g); s = k > .01; c = np.float32(o['to']) / 255; out[s] = out[s] * (1 - k[s, None]) + c * k[s, None]
+            g = o.get('dir', 1); M = shape(o['decal']); r = o['size']; side = np.where(p[:, 0] < 0, -1, 1) if o.get('mirror') else 1; a = (p[:, 0] * side - o['at'][0]) * g / r; b = (p[:, 1] - o['at'][1]) / r; ca, sa = np.cos(np.radians(o.get('turn', 0))), np.sin(np.radians(o.get('turn', 0))); u = (a * ca + b * sa) * .5 + .5; v = .5 - (b * ca - a * sa) * .5; k = tile(M, u * 512 - .5, v * 512 - .5) * (np.abs(u - .5) < .5) * (np.abs(v - .5) < .5) * step(.15, .4, n[:, 2] * g); s = k > .01
+            if o.get('deep'): # only the nearest layer, not what shows behind it
+                for h in (p[:, 0] < 0, p[:, 0] >= 0): k = np.where(h & (p[:, 2] < p[h & s, 2].max(initial=-9) - o['deep']), 0, k)
+                s = k > .01
+            c = np.float32(o['to']) / 255; c = c * (.72 + .28 * step(.4, 1, tile(cv2.GaussianBlur(M, (0, 0), 14), u[s] * 512 - .5, v[s] * 512 - .5)))[:, None] if o.get('edge') else c; out[s] = out[s] * (1 - k[s, None]) + c * k[s, None]
             if orm is not None: orm[s, 1] += (o.get('rough', .45) - orm[s, 1]) * k[s]; orm[s, 2] += (o.get('metal', 0) - orm[s, 2]) * k[s]
             say('   emblem', o['decal'], int(s.sum())); continue
         lo, hi = np.float32(o.get('box', [[-9] * 3, [9] * 3])); e = o.get('soft', .006); q = np.minimum((p - lo) / e, (hi - p) / e).min(1) + .5
@@ -122,6 +127,16 @@ def fix(ops, p, n, out, orm=None, raw=None, bumps=None):
             t = (bumps[s, :2] * 2 - 1) * (1 - k[s, None] * (1 - o['bump'])); bumps[s] = np.concatenate([t, np.sqrt(np.maximum(1 - (t * t).sum(1, keepdims=True), .01))], 1) * .5 + .5
         say('   fixed', int(s.sum()), 'texels', {a: b for a, b in o.items() if a in ('box', 'to')})
     return out
+def smooth_shape(m, ops):
+    """Small spikes the generator left on the shape are drawn in. Corners that share a place move together, so no seam opens."""
+    v = m['v'].astype(np.float64); u, inv = np.unique(np.round(v, 5), axis=0, return_inverse=True); inv = inv.ravel(); f = inv[m['f']]; e = np.vstack([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]); e = e[e[:, 0] != e[:, 1]]; e = np.unique(np.vstack([e, e[:, ::-1]]), axis=0); d = np.maximum(np.bincount(e[:, 0], minlength=len(u)), 1)[:, None]
+    for o in ops:
+        lo, hi = np.float32(o['smooth']); k = np.clip(np.minimum((u - lo) / .008, (hi - u) / .008).min(1), 0, 1)[:, None]
+        for _ in range(o.get('times', 6)):
+            for a in (.55, -.5): u = u + k * a * (np.stack([np.bincount(e[:, 0], u[e[:, 1], j], minlength=len(u)) for j in range(3)], 1) / d - u)
+        say('   smoothed', int((k > 0).sum()), 'corners')
+    x = u[inv]; t = x[m['f']]; c = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]); n = np.stack([np.bincount(f.ravel(), np.repeat(c[:, j], 3), minlength=len(u)) for j in range(3)], 1); moved = np.linalg.norm(x - v, axis=1) > 1e-5
+    q = m['n'].copy(); q[moved] = unit(n[inv][moved]); return x.astype(np.float32), q.astype(np.float32)
 TONE = {}
 def evenly(p, n, L, sigma, keep, calm):
     """Takes the slow changes out of a colour, on the surface of the body, and leaves pores, veins and folds."""
@@ -133,19 +148,16 @@ def evenly(p, n, L, sigma, keep, calm):
     for q in range(0, len(p), 100000):
         d, j = t.query(p[q:q + 100000], k=10, workers=2); w = np.maximum((n[a][j] * n[q:q + 100000][:, None]).sum(-1), .02) / (d + .001) ** 2; l = (low[j] * w[..., None]).sum(1) / w.sum(1)[:, None]; out[q:q + 100000] = aim + (l - aim) * keep + (L[q:q + 100000] - l) * calm
     return rgb(out)
-def match(m, photo, x0, y0, k, blur, dbg=None, it=2, face=None, across=None):
+def match(m, photo, x0, y0, k, blur, dbg=None, it=2, face=None):
     """Photograph seen from the model's front view, plus how far to trust it."""
     H, W = photo.shape[:2]; F = Front(m, x0, y0, k, W, H); pm = subject(photo); sh = .80 + .16 * F.N[:, 1] + .14 * np.maximum(F.N[:, 2], 0) - .06 * np.abs(F.N[:, 0]); A = gam(lin(F.paint(m['albedo'])) ); A[F.rc] = gam(lin(A[F.rc]) * sh[:, None]); f = np.zeros((H, W, 2), np.float32)
     P = np.where(pm[..., None], photo, 1.)
-    if across: # the head was built after this portrait: heights agree already, the places across are given
-        gy, gx = np.mgrid[0:H, 0:W].astype(np.float32); X = (gx + .5 - W / 2) / k + x0 - across['x']; a, b = np.float32(across['at']).T; g = np.stack([np.sign(X) * np.interp(np.abs(X), a, b) - X * k, np.zeros((H, W), np.float32)], -1).astype(np.float32); it = 1
-    else: f = flow(A, P, F.mask, pm); g = smooth(f, F.mask, blur)
+    f = flow(A, P, F.mask, pm); g = smooth(f, F.mask, blur)
     Q = warp(P, g); r = Q - A
     if it > 1: # grade the model view first, match again: colours now agree
         w = F.mask & warp(pm.astype(np.float32), g).astype(bool); G = grade(A[w], Q[w], np.ones(w.sum())); A2 = np.where(F.mask[..., None], G(A), 1.).astype(np.float32); f = flow(A2, P, F.mask, pm); g = smooth(f, F.mask, blur * .7); Q = warp(P, g); r = Q - A2; A = A2
     fit = np.exp(-(cv2.GaussianBlur(np.abs(r).mean(2), (0, 0), 4) / .17) ** 2)
     ok = fit * ndimage.binary_erosion(warp(pm.astype(np.float32), g) > .98, iterations=3); bend = np.linalg.norm(np.stack(np.gradient(g, axis=(0, 1)), -1).reshape(H, W, -1), axis=-1); ok = ok * np.exp(-(bend / .55) ** 2)
-    if across: ok = ok * step(face[1] - face[3] * .4, face[1], y0 - (np.mgrid[0:H, 0:W][0] + .5 - H / 2) / k) # below the eyes only the oval counts, not the scarf
     if face: gy, gx = np.mgrid[0:H, 0:W].astype(np.float32); X = (gx + .5 - W / 2) / k + x0; Y = y0 - (gy + .5 - H / 2) / k; ok = np.maximum(ok, step(1.08, .86, np.hypot((X - face[0]) / face[2], (Y - face[1]) / face[3])) * ndimage.binary_erosion(warp(pm.astype(np.float32), g) > .98, iterations=3))
     if dbg: png(np.concatenate([A, P, np.where(F.mask[..., None], Q, 1.), np.repeat((ok * F.mask)[..., None], 3, 2), np.repeat(np.clip(np.linalg.norm(g, axis=-1, keepdims=True) / 40, 0, 1), 3, 2)], 1)).resize((W * 5 * 2 // 3, H * 2 // 3)).save(dbg, quality=88)
     return F, P, g, ok.astype(np.float32)
@@ -164,7 +176,10 @@ def texels(m, T):
     tri = np.full((T, T), -1, np.int32); bar = np.zeros((T, T, 3), np.float32); uv = m['uv']; raster(uv[:, 0] * T, uv[:, 1] * T, np.zeros(len(uv), np.float32), m['f'].astype(np.int32), T, T, tri, bar, np.full((T, T), -1, np.float32)); r, c = np.nonzero(tri >= 0); t = tri[r, c]; b = bar[r, c][..., None]; f = m['f']; return (r, c), (m['v'][f[t]] * b).sum(1), unit((m['n'][f[t]] * b).sum(1))
 
 def dress(i, src, photos, fit=None):
-    z = np.load(f'{src}/{i}.npz'); m = {k: z[k] for k in ('v', 'f', 'uv', 'n')}; name = i.split('_')[0]
+    z = np.load(f'{src}/{i}.npz'); m = {k: z[k] for k in ('v', 'f', 'uv', 'n')}; name = i.split('_')[0]; ops = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixes.json'))).get(name, []); bend = [o for o in ops if 'smooth' in o]; ops = [o for o in ops if 'smooth' not in o]
+    if bend or 'v0' in z: # always from the first shape, so a second run changes nothing
+        m['v'], m['n'] = (z['v0'], z['n0']) if 'v0' in z else (m['v'], m['n']); first = {'v0': m['v'], 'n0': m['n']}; new = smooth_shape(m, bend) if bend else (m['v'], m['n']) # the photograph still goes on by the first shape
+        np.savez_compressed(f'{src}/{i}.npz', **{**{k: z[k] for k in z.files}, **first, 'v': new[0], 'n': new[1]})
     for k in ('albedo', 'normal', 'orm'): m[k] = load(f'{src}/{i}_{k}.png')
     T = m['albedo'].shape[0]; rc, p, n = texels(m, T); base = tap(m['albedo'], np.stack([(rc[1] + .5) / T, (rc[0] + .5) / T], 1)); v = m['v']; say(i, len(p), 'texels')
     full = load(f'{photos}/full/{name}.webp'); pm = subject(full); r = np.nonzero(pm.any(1))[0]; c = np.nonzero(pm.any(0))[0]; k = (r[-1] - r[0]) / (v[:, 1].max() - v[:, 1].min()); cx = (c[0] + c[-1]) / 2; x0 = (v[:, 0].max() + v[:, 0].min()) / 2 - (cx - full.shape[1] / 2) / k; y0 = v[:, 1].max() + (r[0] - full.shape[0] / 2) / k
@@ -182,16 +197,16 @@ def dress(i, src, photos, fit=None):
         q = sum(cv2.matchTemplate(im[..., j].astype(np.float32), a[..., j].astype(np.float32), cv2.TM_CCOEFF_NORMED) for j in range(3)) / 3; _, sc, _, (X0, Y0) = cv2.minMaxLoc(q)
         if sc > best[0]: best = (sc, kk, (X0 + W / 2) / S, (Y0 + h / 2) / S, f2.x0)
     sc, kk, ux, uy, fx0 = best; say('  portrait scale', f'{kk:.0f} px, match {sc:.2f}'); m2 = {**m, 'albedo': G(m['albedo']).astype(np.float32)}
-    hx, hy = fx0 - (ux - head.shape[1] / 2) / kk, (Y + neck) / 2 + (uy - head.shape[0] / 2) / kk; tie = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'faces.json'))).get(name); face = across = None; soft = 11
-    if isinstance(tie, dict): d = tie['tie'][0][1] - tie['tie'][1][1]; face = (tie['tie'][0][0], tie['tie'][0][1] - .28 * d, tie.get('wide', .62) * d, tie.get('tall', .98) * d); soft = tie.get('blur', 40); across = tie.get('across') and {'x': tie['tie'][0][0], 'at': tie['across']}; tie = tie['tie']
+    hx, hy = fx0 - (ux - head.shape[1] / 2) / kk, (Y + neck) / 2 + (uy - head.shape[0] / 2) / kk; tie = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'faces.json'))).get(name); face = None; soft = 11
+    if isinstance(tie, dict): d = tie['tie'][0][1] - tie['tie'][1][1]; face = (tie['tie'][0][0], tie['tie'][0][1] - .28 * d, tie.get('wide', .62) * d, tie.get('tall', .98) * d); soft = tie.get('blur', 40); tie = tie['tie']
     if tie: (mx, ma), (_, mb), (qx, qa), (_, qb) = tie; kk = (qb - qa) / (ma - mb); hx, hy = mx - (qx - head.shape[1] / 2) / kk, ma + (qa - head.shape[0] / 2) / kk; say('  portrait tied at two points,', f'{kk:.0f} px')
-    F2, P2, g2, ok2 = match(m2, head, hx, hy, kk, soft, f'{src}/{i}_head.jpg', face=face, across=across); C2, w2 = lay(m2, F2, P2, g2, ok2, None, (p, n, None), None); w2 = w2 * step(neck - .01, neck + .03, p[:, 1])
+    F2, P2, g2, ok2 = match(m2, head, hx, hy, kk, soft, f'{src}/{i}_head.jpg', face=face); C2, w2 = lay(m2, F2, P2, g2, ok2, None, (p, n, None), None); w2 = w2 * step(neck - .01, neck + .03, p[:, 1])
     if w2.sum() > 100: D = grade(C2[w2 > .5], np.where((w > .3)[:, None], C, graded)[w2 > .5], np.ones((w2 > .5).sum())); C2 = .5 * C2 + .5 * D(C2)
     # large soft shading of the studio lamps goes, folds and fine detail stay
     even = lambda F, P, g, C, sig: evened(m2, F, P, g, C, p, sig)
-    C = even(F, P, g, C, .035 * k); C2 = even(F2, P2, g2, C2, .035 * kk); w = np.where(m['orm'][rc][:, 1] < .22, w * .35, w); w2 = np.where(m['orm'][rc][:, 1] < .22, w2 * .35, w2)
+    C = even(F, P, g, C, .035 * k); C2 = even(F2, P2, g2, C2, .035 * kk); w = np.where(m['orm'][rc][:, 1] < .22, w * .35, w); w2 = np.where((m['orm'][rc][:, 1] < .22) & ~(np.hypot((p[:, 0] - face[0]) / face[2], (p[:, 1] - face[1]) / face[3]) < 1 if face else False), w2 * .35, w2) # shiny things keep their own colour, but not the eyes
     ow = np.maximum(w, w2); best2 = np.where((w2 > w)[:, None], C2, C); high = step(neck - .02, neck + .02, p[:, 1]); graded = recolour(base, best2, ow, high, graded); say('  families', f'{np.abs(graded[ow > .6] - best2[ow > .6]).mean():.3f}'); out = graded * (1 - w[:, None]) + C * w[:, None]; out = out * (1 - w2[:, None]) + C2 * w2[:, None]
-    ops = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixes.json'))).get(name, []); o3 = m['orm'][rc].copy(); b3 = m['normal'][rc].copy(); out = fix(ops, p, n, np.clip(out, 0, 1).astype(np.float32), o3, base, b3); l = lin(out); y1 = l @ np.array([.2126, .7152, .0722]); out = gam(l * np.where(y1 > .6, (.6 + .22 * (1 - np.exp(-(y1 - .6) / .22))) / np.maximum(y1, 1e-5), 1)[:, None])
+    o3 = m['orm'][rc].copy(); b3 = m['normal'][rc].copy(); out = fix(ops, p, n, np.clip(out, 0, 1).astype(np.float32), o3, base, b3); l = lin(out); y1 = l @ np.array([.2126, .7152, .0722]); out = gam(l * np.where(y1 > .6, (.6 + .22 * (1 - np.exp(-(y1 - .6) / .22))) / np.maximum(y1, 1e-5), 1)[:, None])
     from cpu3d import pull_push
     for k, q in (('orm', o3), ('normal', b3)):
         if ops and np.abs(q - m[k][rc]).max() > 0: im = np.zeros((T, T, 3), np.float32); im[rc] = q; mk = np.zeros((T, T), bool); mk[rc] = True; m[k] = pull_push(im, mk); png(m[k]).save(f'{src}/{i}_{k}2.png')

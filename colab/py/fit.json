@@ -84,7 +84,7 @@
    ]
   }
  },
- "dusk": {"cloth": 0.005, "mid": {"neck": [0, 0.31, 0]}},
+ "dusk": {"cloth": 0.005, "mid": {"neck": [0, 0.338, 0]}},
  "veil": {"cloth": 0.0065},
  "flare": {"cloth": 0.006},
  "slate": {"cloth": 0.006}
