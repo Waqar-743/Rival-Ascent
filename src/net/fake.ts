@@ -1,0 +1,51 @@
+import { createLink, type Bridge } from './link'
+
+/** Two tabs or two Link instances in a test. No socket, server or Android APIs. */
+export function fakeLink(room = 'rival-ascent-dev') {
+  let channel: BroadcastChannel | undefined, timer: ReturnType<typeof setTimeout> | undefined
+  let me = '', peer = '', hosting = false
+  const emit = (data: string) => bridge.onmessage?.({ data })
+  const send = (message: string) => channel?.postMessage({ from: me, to: peer, message })
+  const bridge: Bridge = {
+    onmessage: null,
+    postMessage(command) {
+      if (command === 'X') {
+        if (peer) send('Lleft')
+        channel?.close()
+        channel = undefined
+        clearTimeout(timer)
+        peer = ''
+      } else if (command === 'H' || command.startsWith('J')) {
+        me = Math.random().toString(36)
+        hosting = command === 'H'
+        channel = new BroadcastChannel(room)
+        channel.onmessage = ({ data: { from, to, message } }) => {
+          if ((to && to !== me) || (peer && from !== peer)) return
+          if (!peer && hosting && message === 'join') {
+            peer = from
+            send('accept')
+          } else if (!peer && !hosting && message === 'host') {
+            send('join')
+            return
+          } else if (!peer && !hosting && message === 'accept') {
+            peer = from
+            clearTimeout(timer)
+          } else {
+            if (peer && to === me) emit(message)
+            return
+          }
+          emit('C')
+          emit('R14')
+        }
+        if (hosting) {
+          emit('W192.168.43.1')
+          send('host')
+        } else {
+          if (command === 'J' || command === 'J192.168.43.1') send('join')
+          timer = setTimeout(() => emit('Lsearch'), 8000)
+        }
+      } else if (peer) send(command)
+    },
+  }
+  return createLink(bridge)
+}
