@@ -1,10 +1,10 @@
 // A wide straw hat comes out of the scan as two crumpled sheets with holes in them. The lower sheet moves out of the way
-// and a clean cone of straw, cut from the good parts of the same picture, closes the holes from below.
+// and a clean cone of straw, cut from the good parts of the same picture, takes the place of the torn upper one.
 import sharp from 'sharp'
 import { unit } from './lib.mjs'
 
 /** at: axis of the hat (x, z), rim: where the straw ends, by: how far the lower sheet moves, gap: how far the cone lies under the straw */
-export async function hat(mesh, { at: [cx, cz], rim, by = 0.014, gap = 0.003 }, picture) {
+export async function hat(mesh, { at: [cx, cz], rim, by = 0.014, gap = 0.001 }, picture) {
   const N = mesh.v.length / 3, V = []
   for (let i = 0; i < N; i++) {
     const x = mesh.v[i * 3] - cx, y = mesh.v[i * 3 + 1], z = mesh.v[i * 3 + 2] - cz, r = Math.hypot(x, z) || 1e-6, side = (mesh.n[i * 3] * x + mesh.n[i * 3 + 2] * z) / r, up = mesh.n[i * 3 + 1]
@@ -12,7 +12,7 @@ export async function hat(mesh, { at: [cx, cz], rim, by = 0.014, gap = 0.003 }, 
   }
   for (const v of V) if (v.y > 0.36 && v.r < rim + 0.004 && v.side * 0.5 + v.up < 0) { const k = by * Math.min(1, Math.max(0.35, (rim + 0.01 - v.r) / 0.03)); for (let q = 0; q < 3; q++) mesh.v[v.i * 3 + q] += mesh.n[v.i * 3 + q] * k }
   // height against distance from the axis, one straight line for every direction
-  const A = 40, R = 5, r0 = 0.036, straw = V.filter((v) => v.top && v.r > 0.05), slope = Array.from({ length: A }, (_, j) => {
+  const A = 40, R = 6, r0 = 0.012, straw = V.filter((v) => v.top && v.r > 0.05), slope = Array.from({ length: A }, (_, j) => {
     const c = (j / A) * 2 * Math.PI; let n = 0, sx = 0, sy = 0, sxx = 0, sxy = 0, edge = 0
     for (const v of V) if (v.y > 0.35 && v.y < 0.4 && v.r < rim * 1.35 && Math.abs(Math.atan2(Math.sin(v.a - c), Math.cos(v.a - c))) < 0.12) edge = Math.max(edge, v.r)
     for (const v of straw) if (Math.abs(Math.atan2(Math.sin(v.a - c), Math.cos(v.a - c))) < 0.42) { n++; sx += v.r; sy += v.y; sxx += v.r * v.r; sxy += v.r * v.y }
@@ -46,6 +46,10 @@ export async function hat(mesh, { at: [cx, cz], rim, by = 0.014, gap = 0.003 }, 
     const o = N + v.length / 3; f.push(o, o + 2, o + 1, o, o + 3, o + 2)
     c.forEach((s, k) => { v.push(...s.p); n.push(...s.n); const p = corner[k]; uv.push((best.at[0] + best.ux[0] * p[0] + best.ux[1] * p[1]) / S, (best.at[1] + best.uy[0] * p[0] + best.uy[1] * p[1]) / S) })
   }
+  // the torn straw goes; the knob and the metal rim stay
+  const torn = (q) => { const p = V[q], [b, k, end] = slope[((Math.round((p.a / 2 / Math.PI) * A) % A) + A) % A], h = p.y - b - k * p.r; return p.r > 0.032 && p.r < end - 0.001 && h > -0.01 && h < 0.02 }, keep = []
+  for (let t = 0; t < mesh.f.length; t += 3) if ([0, 1, 2].filter((q) => torn(mesh.f[t + q])).length < (Math.min(...[0, 1, 2].map((q) => V[mesh.f[t + q]].r)) < 0.06 ? 2 : 3)) keep.push(mesh.f[t], mesh.f[t + 1], mesh.f[t + 2])
+  console.log('torn straw', (mesh.f.length - keep.length) / 3, 'faces'); mesh.f = new mesh.f.constructor(keep)
   const join = (a, b) => { const o = new a.constructor(a.length + b.length); o.set(a); o.set(b, a.length); return o }
   mesh.v = join(mesh.v, v); mesh.n = join(mesh.n, n); mesh.uv = join(mesh.uv, uv); mesh.f = join(mesh.f, f)
   // faces must look outwards
