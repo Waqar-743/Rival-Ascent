@@ -137,7 +137,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
   const stanceBlend = .124
   let switchingGuard = false
   let opponent: FighterView | undefined, reach = 0, retreat = 0, side = 0, part = ''
-  function begin(key: string | number, clip: number | string, u: number, dt: number) {
+  function begin(key: string | number, clip: number | string, u: number, dt: number, state?: FighterState, other?: FighterState | null) {
     reach = 0
     if (last !== key) {
       age = last === '' ? 1 : 0
@@ -151,6 +151,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     }
     clock += dt
     age += dt
+    if (state?.attack && other && opponent) anticipate(state, other, opponent, clip)
     sample(clip, u)
   }
   function sample(clip: string | number, u: number) {
@@ -535,6 +536,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
   const recoilMark = new T.Vector3(), follow = new T.Vector3()
   let applied: FighterState['attack'] = null, lastBeat = 0, locked = false, recoil = false
   let preparing = false, prepared = false
+  let predictionState: FighterState | undefined
   const approach = new T.Vector3(), prediction = new T.Vector3()
   // Sample the plant at the intended beat once, before committing weight.
   // This gives the pelvis a continuous path even when a glove crosses the
@@ -559,10 +561,19 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     if (prepared && prediction.distanceToSquared(v) < .0025) return
     prediction.copy(v)
     preparing = true
-    const future = { ...state, attack: { ...a, u: a.u + h/duration }, pos: { ...state.pos, y } }
+    // A prediction has its own clock and never alters the simulation.
+    const future = predictionState ??= { ...state, attack: { ...a }, pos: { ...state.pos } }
+    const pos = future.pos, attack = future.attack!
+    Object.assign(future, state)
+    Object.assign(pos, state.pos)
+    Object.assign(attack, a)
+    future.pos = pos
+    future.attack = attack
+    pos.y = y
+    attack.u += h/duration
     const previous = lastAttack, carry = held
     root.position.y = y
-    sample(clip, future.attack.u)
+    sample(clip, attack.u)
     if (typeof a.clip === 'string') recorded(future,other)
     else strike(future,other)
     target(future,other,rival)
@@ -694,7 +705,9 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     top.updateMatrixWorld(true)
     for (const { leg, s } of sides) {
       if ((part === 'Foot' || part === 'Shin') && (!side || side === s)) continue
-      if (leg.goal.y > sole + .115) continue
+      const planted = ease(leg.goal.y, sole + .2, sole + .035)
+      if (!planted) continue
+      leg.goal.lerp(point(leg.tip, v), 1 - planted)
       // A long step must land under the hip, not hang above the floor
       // beyond the length of the support leg.
       point(leg.upper, v)
@@ -1103,12 +1116,11 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
               ? 'free'
               : 'jump'
     const clip = attack?.move === 'cross' && straight ? straight : attack?.clip ?? (guarding ? def.guardClip : def.stanceClip)
-    if (attack && other && rival) anticipate(state, other, rival, clip)
     begin(
       key,
       clip,
       attack?.u ?? (guarding ? 0.45 : (clock / animations[0].duration) % 1),
-      dt,
+      dt, state, other,
     )
     const decay = 1 - Math.exp(-dt * 14)
     if (guarding && speed - priorSpeed > 0.42) shock = 0.94
