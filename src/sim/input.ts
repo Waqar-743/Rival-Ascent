@@ -1,3 +1,4 @@
+import { length } from './math'
 import type { InputSource, Side } from '../contract'
 import { neutral } from './cpu'
 const keys = [
@@ -146,7 +147,7 @@ export function createInput(target: Window): InputSource & { versus: boolean } {
       }
       const ax = g?.axes[0] || 0,
         ay = -(g?.axes[1] || 0),
-        mag = Math.hypot(ax, ay)
+        mag = length(ax, ay)
       if (mag > 0.19) {
         const k = (mag - 0.19) / (0.81 * mag)
         x = ax * k
@@ -154,7 +155,7 @@ export function createInput(target: Window): InputSource & { versus: boolean } {
         use(side, 'gamepad')
         active = g
       }
-      const scale = Math.max(1, Math.hypot(x, y))
+      const scale = Math.max(1, length(x, y))
       o.x = x / scale
       o.y = y / scale
       if (lastRead - p.since >= 250) p.run = true
@@ -175,7 +176,7 @@ export function createInput(target: Window): InputSource & { versus: boolean } {
       stick(x, y, mouse, side = 0, run) {
         const p = players[side]
         if (x || y) use(side, mouse ? 'keyboard' : 'touch')
-        const magnitude = run === undefined ? Math.hypot(x, y) : 0
+        const magnitude = run === undefined ? length(x, y) : 0
         const time = now()
         if (magnitude < 0.85) p.run = !!run
         else if (time - p.since >= 250) p.run = true

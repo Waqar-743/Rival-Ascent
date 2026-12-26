@@ -12,7 +12,12 @@ import {
 } from '../contract'
 import { ARENAS, FIGHTERS } from '../data'
 import { flurry, lanceDistance, parry, steps, vanish } from './powers'
+import { atan2, cos, length, sin, sqrt } from './math'
 import { brain, neutral } from './cpu'
+
+export interface Simulation extends Match {
+  step(p1: Intent, yaw: number, p2?: Intent, yaw2?: number): void
+}
 
 export const STAR_MIN = 0.72,
   STAR_MAX = 0.86,
@@ -22,7 +27,6 @@ Object.freeze(EMPTY)
 const sides = [0, 1] as const
 const vec = (x = 0, y = 0, z = 0) => ({ x, y, z })
 const clamp = (x: number, max: number) => Math.min(max, Math.max(-max, x))
-const length = (x: number, z: number) => Math.sqrt(x * x + z * z)
 function memory() {
   return {
     inv: 0,
@@ -94,14 +98,14 @@ function separate(a: F, b: F, r: number) {
   const extent = Math.abs(normal) + s / 2
   const tangent = clamp(
     ((p.z + q.z) * u - (p.x + q.x) * v) / 2,
-    Math.sqrt(Math.max(0, r * r - extent * extent)),
+    sqrt(Math.max(0, r * r - extent * extent)),
   )
   p.x = (normal - s / 2) * u - tangent * v
   p.z = (normal - s / 2) * v + tangent * u
   q.x = p.x + s * u
   q.z = p.z + s * v
 }
-export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.difficulty): Match {
+export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.difficulty): Simulation {
   let seed = config.seed | 0
   const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
   const training = config.mode === 'training',
@@ -164,11 +168,11 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
       p = f.pos,
       v = f.vel,
       t = state.time
-    const c = Math.cos(yaw),
-      s = Math.sin(yaw),
+    const c = yaw ? cos(yaw) : 1,
+      s = yaw ? sin(yaw) : 0,
       x = i.x * c - i.y * s,
       z = -i.x * s - i.y * c,
-      amount = length(x, z)
+      amount = x || z ? length(x, z) : 0
     const dx = o.pos.x - p.x,
       dz = o.pos.z - p.z,
       d = length(dx, dz) || 1
@@ -227,11 +231,11 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
       m.leapt = true
       mode(f, 'attack', mov.duration)
       f.attack = { slot: mov.slot, move: 'air', clip: mov.clip, travel: 0, u: 0, hit: mov.hit, power: 0, star: false, chain: 0, connected: false }
-      if (Math.sin(f.yaw) * dx + Math.cos(f.yaw) * dz > -0.45 * d) f.yaw = Math.atan2(dx, dz)
+      if (sin(f.yaw) * dx + cos(f.yaw) * dz > -0.45 * d) f.yaw = atan2(dx, dz)
       // a little steering, so a jump that starts too early still arrives
       const push = Math.max(0, Math.min(1.5, d - mov.near))
-      v.x = v.x * 0.72 + Math.sin(f.yaw) * push
-      v.z = v.z * 0.72 + Math.cos(f.yaw) * push
+      v.x = v.x * 0.72 + sin(f.yaw) * push
+      v.z = v.z * 0.72 + cos(f.yaw) * push
     }
     if (f.mode === 'free' && f.grounded) {
       const action = m.key
@@ -282,10 +286,10 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
         f.attack = { slot, move, clip: mov.clip, travel: mov.near ? Math.max(-0.16, Math.min(lunge, ahead - mov.near)) : lunge, u: 0, hit: mov.hit, power, star, chain, connected: false }
         const aim = amount > 0.35 ? (x * dx + z * dz) / amount / d : 1
         if (aim < -0.55) {
-          f.yaw = Math.atan2(x, z)
+          f.yaw = atan2(x, z)
           f.attack.travel = lunge
         }
-        else if (Math.sin(f.yaw) * dx + Math.cos(f.yaw) * dz > -0.45 * d) f.yaw = Math.atan2(dx, dz)
+        else if (sin(f.yaw) * dx + cos(f.yaw) * dz > -0.45 * d) f.yaw = atan2(dx, dz)
         v.x = v.z = 0
       } else if (i.kickHeld && !i.guard) {
         if (f.charge < 0) {
@@ -302,15 +306,18 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
       f.guarding = i.guard && f.grounded
       if (f.stamina > 18) m.tired = false
       f.sprinting = i.sprint && !m.tired && amount > 0.15 && f.charge < 0 && !f.guarding && f.grounded
-      if (f.sprinting && length(v.x, v.z) > def.speed * 1.3 && v.x * dx + v.z * dz > 0.4 * d * length(v.x, v.z)) m.ran = t
+      if (f.sprinting) {
+        const run = length(v.x, v.z)
+        if (run > def.speed * 1.3 && v.x * dx + v.z * dz > 0.4 * d * run) m.ran = t
+      }
       const speed = def.speed * (f.guarding ? 0.24 : f.charge >= 0 ? 0.42 : f.sprinting ? 1.94 : 1)
       const ax = x * speed - v.x,
         az = z * speed - v.z,
         k = Math.min(1, (dt * (!f.grounded ? 6 : amount ? 19 : 26)) / (length(ax, az) || 1))
       v.x += k * ax
       v.z += k * az
-      const turn = (f.sprinting ? Math.atan2(v.x, v.z) : Math.atan2(dx, dz)) - f.yaw
-      f.yaw += clamp(Math.atan2(Math.sin(turn), Math.cos(turn)), dt * (f.sprinting ? 9 : 17))
+      const turn = (f.sprinting ? atan2(v.x, v.z) : atan2(dx, dz)) - f.yaw
+      f.yaw += clamp(Math.abs(turn) <= Math.PI ? turn : atan2(sin(turn), cos(turn)), dt * (f.sprinting ? 9 : 17))
       if (f.grounded && (m.stride += length(v.x, v.z) * dt) > (f.sprinting ? 0.88 : 0.64)) {
         m.stride = 0
         events.push({ type: 'step', side, pos: { ...p }, running: f.sprinting })
@@ -324,7 +331,7 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
       const cast = h.slot === 'special'
       if (cast && f.id === 'pollen' && old < h.hit && h.u >= h.hit) {
         const range = def.moves.special.range
-        f.bloom = { x: p.x + Math.sin(f.yaw)*range, z: p.z + Math.cos(f.yaw)*range, age: 0 }
+        f.bloom = { x: p.x + sin(f.yaw)*range, z: p.z + cos(f.yaw)*range, age: 0 }
       }
       if (cast && f.id === 'veil' && h.u > vanish.from && h.u <= vanish.safe) otherSide(f, o, h.u <= vanish.to)
       const quick = cast && flurry[f.id]
@@ -336,11 +343,11 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
         if (ways) {
           for (const [from, to, want, most] of ways) {
             if (old <= from && h.u > from) h.travel = Math.max(-0.12, Math.min(most, length(o.pos.x - p.x, o.pos.z - p.z) - want))
-            if (h.u > from && h.u < to) speed = (Math.sin((Math.PI * (h.u - from)) / (to - from)) * h.travel * Math.PI) / (2 * (to - from) * f.modeDuration)
+            if (h.u > from && h.u < to) speed = (sin((Math.PI * (h.u - from)) / (to - from)) * h.travel * Math.PI) / (2 * (to - from) * f.modeDuration)
           }
-        } else if (h.u < h.hit) speed = (Math.sin((Math.PI * h.u) / h.hit) * h.travel * Math.PI) / (2 * h.hit * f.modeDuration)
-        v.x = Math.sin(f.yaw) * speed
-        v.z = Math.cos(f.yaw) * speed
+        } else if (h.u < h.hit) speed = (sin((Math.PI * h.u) / h.hit) * h.travel * Math.PI) / (2 * h.hit * f.modeDuration)
+        v.x = speed && sin(f.yaw) * speed
+        v.z = speed && cos(f.yaw) * speed
       }
     } else if (f.mode !== 'dodge' || f.modeTime > 0.16) {
       v.x *= 0.935
@@ -372,18 +379,18 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
       gap = FIGHTERS.veil.moves.special.near
     if (h.travel !== 1) {
       h.travel = 1
-      const back = Math.atan2(o.pos.x - f.pos.x, o.pos.z - f.pos.z)
+      const back = atan2(o.pos.x - f.pos.x, o.pos.z - f.pos.z)
       // straight behind, or as far round as the ring allows
       for (const round of [0, 0.7, -0.7, 1.4, -1.4, 2.1, -2.1]) {
-        const x = o.pos.x + Math.sin(back + round) * gap,
-          z = o.pos.z + Math.cos(back + round) * gap
+        const x = o.pos.x + sin(back + round) * gap,
+          z = o.pos.z + cos(back + round) * gap
         if (length(x, z) > r - 0.3 && round !== -2.1) continue
         f.pos.x = x
         f.pos.z = z
         break
       }
     }
-    if (turn) f.yaw = Math.atan2(o.pos.x - f.pos.x, o.pos.z - f.pos.z)
+    if (turn) f.yaw = atan2(o.pos.x - f.pos.x, o.pos.z - f.pos.z)
   }
   /** One quick blow of a combination. It staggers but never ends a round. */
   function tap(f: F, o: F, reach: number, damage: number, hold: number) {
@@ -394,7 +401,7 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
       d = length(dx, dz) || 1,
       dir = vec(dx / d, 0, dz / d)
     if (t < m.inv || !o.hp || o.mode === 'down' || o.mode === 'rising' || o.mode === 'grabbed' || d > reach || o.pos.y > 0.9 ||
-        Math.sin(f.yaw) * dir.x + Math.cos(f.yaw) * dir.z < 0.56) return
+        sin(f.yaw) * dir.x + cos(f.yaw) * dir.z < 0.56) return
     const pos = vec(o.pos.x - 0.19 * dir.x, o.pos.y + 1.4, o.pos.z - 0.19 * dir.z)
     if (o.guarding) {
       if (t - m.guard <= 0.13) {
@@ -456,8 +463,8 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
     if (slam) {
       const lift = Math.max(0, Math.min(1, (h.u - h.hit) * 6, (0.68 - h.u) * 8))
       const hold = FIGHTERS[f.id].radius + FIGHTERS[o.id].radius + 0.04 * (1 - lift)
-      o.pos.x = f.pos.x + Math.sin(f.yaw) * hold
-      o.pos.z = f.pos.z + Math.cos(f.yaw) * hold
+      o.pos.x = f.pos.x + sin(f.yaw) * hold
+      o.pos.z = f.pos.z + cos(f.yaw) * hold
       separate(f, o, r)
       o.pos.y = lift * (slot === 'heavy' ? 1.24 : 0.48)
       o.grounded = false
@@ -466,7 +473,7 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
       o.grounded = true
     } else {
       if (lance) {
-        const x = Math.sin(f.yaw), z = Math.cos(f.yaw)
+        const x = sin(f.yaw), z = cos(f.yaw)
         const along = dx * x + dz * z - lanceDistance(h.u)
         if (along < -0.25 || along > 0.22 || Math.abs(dx * z - dz * x) > 0.36 || d > mov.range) return
         // A dodge or jump lets the projectile pass once without a second collision.
@@ -478,8 +485,8 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
         o.mode === 'down' ||
         o.mode === 'rising' ||
         (!flower && d > mov.range) ||
-        (slot === 'special' && f.id === 'dusk' && Math.abs(dx*Math.cos(f.yaw) - dz*Math.sin(f.yaw)) > 0.62) ||
-        (!flower && kind !== 'quake' && Math.sin(f.yaw) * dir.x + Math.cos(f.yaw) * dir.z < 0.56) ||
+        (slot === 'special' && f.id === 'dusk' && Math.abs(dx*cos(f.yaw) - dz*sin(f.yaw)) > 0.62) ||
+        (!flower && kind !== 'quake' && sin(f.yaw) * dir.x + cos(f.yaw) * dir.z < 0.56) ||
         o.pos.y > (kind === 'high' ? 1.2 : kind === 'mid' ? 0.76 : 0.18)
       ) {
         events.push({ type: 'miss', side, slot })
@@ -491,7 +498,7 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
           (kind === 'mid' || kind === 'high') && !star && !shell.connected) {
         shell.u = shell.hit
         o.modeTime = shell.hit * o.modeDuration
-        o.yaw = Math.atan2(-dx, -dz)
+        o.yaw = atan2(-dx, -dz)
         contact(o, f, true)
         return
       }
@@ -499,7 +506,7 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
         // The strike is wiped aside, and the answer starts at once.
         shell.u = parry.to
         o.modeTime = parry.to * o.modeDuration
-        o.yaw = Math.atan2(-dx, -dz)
+        o.yaw = atan2(-dx, -dz)
         if (!flower) mode(f, 'stun', 0.62)
         events.push({ type: 'parry', side: target, target: side, pos: vec(o.pos.x - 0.35 * dir.x, o.pos.y + 1.42, o.pos.z - 0.35 * dir.z) })
         return
@@ -594,7 +601,7 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
       events = []
       return out
     },
-    step(p1, yaw, p2 = blank) {
+    step(p1, yaw, p2 = blank, yaw2 = yaw) {
       if (state.phase === 'matchEnd') return
       state.time += dt
       state.phaseTime += dt
@@ -609,7 +616,7 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
         const left = config.mode === 'demo' ? cpu[0](a, b, state.time) : p1,
           right = config.mode === 'versus' ? p2 : cpu[1](b, a, state.time)
         tick(a, b, left, config.mode === 'demo' ? 0 : yaw)
-        tick(b, a, right, config.mode === 'versus' ? yaw : 0)
+        tick(b, a, right, config.mode === 'versus' ? yaw2 : 0)
         separate(a, b, r)
         if (a.attack && b.attack && rand() < 0.5) {
           contact(b, a)

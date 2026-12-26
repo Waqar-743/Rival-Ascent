@@ -1,3 +1,4 @@
+import { length } from './math'
 import type { FighterState as Fighter, Intent, Difficulty } from '../contract'
 import { FIGHTERS } from '../data'
 export function neutral(): Intent {
@@ -47,14 +48,14 @@ export function brain(level: Difficulty, random: () => number) {
     }
     const x = b.pos.x - f.pos.x,
       z = b.pos.z - f.pos.z,
-      d = Math.hypot(x, z) || 1
+      d = length(x, z) || 1
     const id = f.id,
       m = FIGHTERS[id].moves,
       a = b.attack
     if (random() < 0.18) orbit = -orbit
     let radial = 1,
       lateral = 0.23 * orbit
-    if (b.bloom && level > 0 && Math.hypot(f.pos.x-b.bloom.x, f.pos.z-b.bloom.z) < 1.15 && random() < 0.2*level) {
+    if (b.bloom && level > 0 && length(f.pos.x-b.bloom.x, f.pos.z-b.bloom.z) < 1.15 && random() < 0.2*level) {
       i.x = orbit*z/d
       i.y = orbit*x/d
       if (b.bloom.age > 0.31) i.dodge = f.stamina >= 24
@@ -177,7 +178,7 @@ export function brain(level: Difficulty, random: () => number) {
       lateral = orbit * (id === 'nova' ? 0.89 : 0.56)
       if (random() < 0.06 + level * 0.053) i.guard = true
     }
-    const scale = Math.max(1, Math.hypot(radial, lateral)) * d
+    const scale = Math.max(1, length(radial, lateral)) * d
     i.x = (x * radial + z * lateral) / scale
     i.y = (x * lateral - z * radial) / scale
     return i
