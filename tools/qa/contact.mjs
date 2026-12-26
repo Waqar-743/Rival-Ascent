@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { createServer } from 'vite'
 import sharp from 'sharp'
+import { installTracker, motionPass, benchmark } from './strike-motion.mjs'
 import { launch } from './browser.mjs'
 
 const args = process.argv.slice(2), option = name => args.find(a=>a.startsWith('--'+name+'='))?.split('=')[1]
@@ -38,37 +39,68 @@ try {
   await page.waitForFunction(()=>window.__game?.flow==='title')
   await page.evaluate(()=>{window.requestAnimationFrame=()=>0; __game.stage.render=()=>{}; __game.stage.warm=async()=>{}})
   await page.keyboard.press('Enter')
-  if(!args.includes('--no-end')) {
-    const runs={}
+  await page.evaluate(installTracker)
+  const motionOnly=args.includes('--motion-only'), motion=motionOnly||args.includes('--motion')
+  const pics=!args.includes('--no-pics')
+  const roster=await page.evaluate(setup,{W,H,pics})
+  const selection=option('ids')?.split(',')??roster
+  if(motion){
+    const costs=await page.evaluate(benchmark)
+    console.log(costs)
+    save('cost.json',JSON.stringify(costs,null,2))
+    const all=[]
+    for(const id of selection){
+      const {rows,tiles}=await page.evaluate(motionPass,{id,pictures:pics})
+      all.push(...rows)
+      if(tiles.length){
+        const cells=[]
+        for(const [i,data] of tiles.entries()) cells.push({input:await sharp(Buffer.from(data,'base64')).resize(192).toBuffer(),left:i%8*192,top:Math.floor(i/8)*144})
+        await sharp({create:{width:1536,height:144*rows.length,channels:3,background:'#151a22'}}).composite(cells).jpeg({quality:91}).toFile(out+'/'+id+'-strikes.jpg')
+      }
+    }
+    save('jumps.json',JSON.stringify(all,(k,x)=>typeof x==='number'?+x.toFixed(4):x,2))
+    for(const mode of ['normal','slow'])for(const phase of ['attack','contact','recoil']){
+      const top=all.map(r=>({...r[mode][phase],move:r.move})).sort((a,b)=>b.jump-a.jump)
+      console.log(mode,phase,top.slice(0,5).map(r=>r.joint+' '+r.move+' '+r.sec.toFixed(3)+'s '+r.jump.toFixed(2)+' m/s').join(', '))
+    }
+  }
+  if(!motionOnly&&!args.includes('--no-end')) {
+    const runs={},endStats={}
     for(const scenario of ['KO','roundKO','timeout','draw','quietKO','reverseKO','skipKO']){
       await page.evaluate(()=>void __game.begin({mode:'versus',difficulty:0,player:'ember',rival:'nova',arena:'shrine'}))
       await page.waitForFunction(()=>__game.flow==='walkout',null,{polling:50})
-      runs[scenario]=await page.evaluate(ending,{scenario,legacy:!!ref})
+      const result=await page.evaluate(ending,{scenario,legacy:!!ref})
+      runs[scenario]=result.frames
+      endStats[scenario]=result.stats
     }
+    save('ending-stats.json',JSON.stringify(endStats,null,2))
     save('motion.json', JSON.stringify(runs))
     save('motion.md', motionTable(runs))
     console.log('Endings measured')
     if(args.includes('--strips')){
       const ids=await page.evaluate(()=>Object.keys(__game.name)), stats={}
+      const detail={}
       for(const player of option('ids')?.split(',')??ids){
         const rival=ids[(ids.indexOf(player)+1)%ids.length]
         const tiles=[]
-        stats[player]={}
+        stats[player]={};detail[player]={}
         for(const [i,scenario] of ['KO','timeout','draw'].entries()){
           await page.evaluate(({player,rival})=>__game.begin({mode:'versus',difficulty:0,player,rival,arena:'shrine'}),{player,rival})
           await page.waitForFunction(()=>__game.flow==='walkout',null,{polling:50})
-          const result=await page.evaluate(ending,{scenario,pics:true,legacy:!!ref})
+          const result=await page.evaluate(ending,{scenario,pics,close:true,legacy:!!ref})
           stats[player][scenario]=result.frames
+          detail[player][scenario]=result.stats
           result.pictures.forEach((data,j)=>tiles.push({input:Buffer.from(data,'base64'),left:j%6*320,top:(2*i+Math.floor(j/6))*210}))
         }
-        await sharp({create:{width:1920,height:1260,channels:3,background:'#151a22'}}).composite(tiles).jpeg({quality:92}).toFile(out+'/'+player+'-ending.jpg')
+        if(pics)await sharp({create:{width:1920,height:1260,channels:3,background:'#151a22'}}).composite(tiles).jpeg({quality:92}).toFile(out+'/'+player+'-ending.jpg')
         console.log(player,rival,'endings')
       }
+      save('roster-stats.json',JSON.stringify(detail,null,2))
       save('roster-motion.md',Object.entries(stats).map(([id,runs])=>'## '+id+'\n\n'+motionTable(runs)).join('\n'))
     }
   }
-  if(!args.includes('--end-only')){
-    const ids = await page.evaluate(setup,{W,H,pics:!args.includes('--no-pics')})
+  if(!motionOnly&&!args.includes('--end-only')){
+    const ids=roster
     const rows=[],overview=[],examples=[]
     for(const id of option('ids')?.split(',')??ids){
       const result=await page.evaluate(id=>window.scan(id),id)
@@ -109,7 +141,8 @@ function ending(input){
   g.director.skip()
   while(g.match?.phase!=='fight') tick()
   const m=g.match,[a,b]=m.fighters
-  a.pos.x=-0.45; b.pos.x=0.45
+  const span=input.close&&!scenario.endsWith('KO')?(g.name[a.id].radius+g.name[b.id].radius)/2:.45
+  a.pos.x=-span; b.pos.x=span
   for(let j=0;j<70;j++) tick()
   const side=scenario==='reverseKO'?1:0, winner=m.fighters[side], loser=m.fighters[1-side]
   if(scenario!=='roundKO') m.wins[side]=1
@@ -123,6 +156,19 @@ function ending(input){
   }
   const joints=g.views.map(v=>['Head','Chest','Hips','Fist1','Fist-1','Foot1','Foot-1','Fore1','Fore-1','Shin1','Shin-1'].map(n=>v.root.getObjectByName(n)))
   const sample=()=>joints.map(list=>list.map(b=>b.matrixWorld.elements.slice(12,15)))
+  const tracker=window.jointTrace(g.views)
+  const core=input.close?g.views.map(v=>{
+    const rig=window.skinRig(v)
+    const torso=rig.verts.filter(p=>/^(Head|Spine|Chest|Hips)$/.test(p.bone))
+    const point=new window.THREE_QA.Vector3()
+    return direction=>{
+      rig.refresh()
+      let limit=-Infinity
+      for(const v of torso)limit=Math.max(limit,direction*rig.vertex(v,point).x)
+      return limit
+    }
+  }):null
+  const stats={jumps:tracker.maxima,minCoreCm:null}
   let last=sample(), prev='', result=0
   const frames=[],pictures=[]
   const moments=scenario==='KO'?[0,.34,.88,1.36,1.68,2.28,3.55,5.61,7.68,8.71,10.32,14.85]:
@@ -168,6 +214,11 @@ function ending(input){
       throw Error('KO loser stood up: '+scenario+' '+loser.id)
     if(!input.legacy && phase==='replay' && !scenario.endsWith('KO')) throw Error('Unexpected replay: '+scenario)
     if(phase!=='fight'){
+      tracker.read(phase,frames.length/60,prev!==phase && ['replay','victory'].includes(phase))
+      if(core && !['victory','result','replay'].includes(phase)){
+        const gap=100*(-core[1](-1)-core[0](1))
+        stats.minCoreCm=Math.min(stats.minCoreCm??Infinity,gap)
+      }
       if(pics && frames.length/60>=moments[pictures.length])picture(phase)
       const speed=now.map((list,i)=>list.reduce((sum,p,k)=>sum+Math.hypot(...p.map((x,l)=>x-last[i][k][l])),0)*100/dt/list.length)
       if(prev!==phase && ['replay','victory'].includes(phase)) speed.fill(null)
@@ -184,7 +235,7 @@ function ending(input){
     still=x===0||y===0?still+1:0
     if(!input.legacy && still>10)throw Error('Body stopped: '+scenario+' '+a.id)
   }
-  return pics?{frames,pictures}:frames
+  return {frames,pictures,stats}
 }
 
 function motionTable(runs){
@@ -368,10 +419,13 @@ async function setup({W,H,pics}){
     ctx.fillStyle='#fff';ctx.font='bold 14px Arial'
     ctx.fillText(row.id+' / '+row.move+'   '+row.band+' '+row.rangeCm+' cm',8,17)
     ctx.fillStyle=row.gapCm>5?'#ffbf91':'#99f6d1'
-    ctx.fillText((row.gapCm>0?'+':'')+row.gapCm+' cm',W-78,17)
+    if(row.gapCm!==undefined)ctx.fillText((row.gapCm>0?'+':'')+row.gapCm+' cm',W-78,17)
     scene.remove(v.root,r.root)
     return canvas.toDataURL('image/jpeg',.96).split(',')[1]
   }
+  window.motionRival=rivals[1].view
+  window.strikeShot=shot
+  window.skinRig=skin
   const cm=x=>+(100*x).toFixed(2)
   window.scan=async id=>{
     const view=await loadFighter(id), rig=skin(view),rows=[],images=[],examples=[]
