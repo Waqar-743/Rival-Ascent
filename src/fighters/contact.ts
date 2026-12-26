@@ -92,17 +92,17 @@ export function contactProbe(root: T.Group, mesh: T.SkinnedMesh, pose: T.Vector4
         for (let i = 0; i < samples.length; i++) {
           const a = samples[i].p
           const x = b.x - a.x, y = b.y - a.y, z = b.z - a.z
-          const score = z + 32 * (x*x + y*y)
+          const score = z + 41 * (x*x + y*y) + (y < 0 ? .027 - 3*y : 0)
           if (score >= cost) continue
           cost = score
-          shift.set(x, y, z + .019 - retreat)
+          shift.set(x, y, z - retreat)
           seam.copy(b)
         }
       }
     }
     if (!isFinite(cost)) return shift.set(0,0,0)
-    shift.x = clamp(shift.x * .68, -.1, .1)
-    shift.y = clamp(shift.y * .55, 0, .07)
+    shift.x = clamp(shift.x, -.1, .1)
+    shift.y = clamp(shift.y, 0, .08)
     shift.z = clamp(shift.z, -.65, .64)
     seam.applyMatrix4(root.matrixWorld)
     return shift

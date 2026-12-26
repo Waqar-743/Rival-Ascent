@@ -30,7 +30,7 @@ export function blow(motion: Motion, u: number): Blow {
   if (beats)
     for (let i = 0; i < beats.length; i++) {
       const next = beats[i + 1] ?? motion
-      if (u < beats[i].hit + 0.4 * (next.hit - beats[i].hit)) return beats[i]
+      if (u < beats[i].hit + 0.5 * (next.hit - beats[i].hit)) return beats[i]
     }
   return motion
 }

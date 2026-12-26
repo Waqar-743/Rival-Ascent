@@ -96,6 +96,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     leg: chain('Thigh', 'Shin', 'Foot', s),
     arm: chain('Arm', 'Fore', 'Fist', s),
   }))
+  const shoulders = sides.map(({arm}) => arm.upper.position.clone())
   const strips = (body.strips ?? []).map((s) => new Strip(s, byName, [-1, 1].map((n) => [byName['Thigh' + n], byName['Shin' + n]] as [T.Bone, T.Bone])))
   const floor = floorProbe(mesh)
   const mover = new Mover(byName, body.hinge, body.sole),
@@ -150,7 +151,12 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     }
     clock += dt
     age += dt
+    sample(clip, u)
+  }
+  function sample(clip: string | number, u: number) {
     if (typeof clip === 'string') {
+      // Shoulder lift is added by settle. Start each recorded pose at rest.
+      for (let i = 0; i < 2; i++) sides[i].arm.upper.position.copy(shoulders[i])
       for (const { b, p, q } of loose) {
         b.position.copy(p)
         b.quaternion.copy(q)
@@ -170,7 +176,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     scene.matrixWorld.identity()
   }
   function finish(dt: number, duration = 0.12) {
-    const w = 1 - ease(age, 0, duration)
+    const w = preparing ? 0 : 1 - ease(age, 0, duration)
     if (w > 0)
       for (let i = 1; i < nodes.length; i++) {
         nodes[i].position.lerp(v.fromArray(from, i * 7), w)
@@ -187,6 +193,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     const low = floor() + Math.max(0, root.position.y)
     if (low < 0) hip.position.y -= low
     if (opponent && reach) connect(opponent)
+    if (preparing) return
     root.updateMatrixWorld(true)
     for (const s of strips) s.update(dt)
     if ('tick' in look) look.tick(dt)
@@ -486,7 +493,6 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
   let held = 0
   function recorded(state: FighterState, other: FighterState | null) {
     const a = state.attack!,
-      m = def.moves[a.move],
       motion = MOTIONS[a.move === 'cross' && straight ? straight : a.clip as string],
       { u, hit } = a,
       now = blow(motion, u),
@@ -500,9 +506,8 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     const ground = u < hit ? (motion.step * (1 - cos((Math.PI * u) / hit))) / 2 : mix(motion.step, motion.end, ease(u, hit, 1))
     const dx = other ? other.pos.x - state.pos.x : 0,
       dz = other ? other.pos.z - state.pos.z : 0
-    const x = other ? dx * cos(state.yaw) - dz * sin(state.yaw) : 0
     const front = (other ? dx * sin(state.yaw) + dz * cos(state.yaw) : 9) - (other?.id === 'basalt' || other?.id === 'brass' ? 0.19 : 0.13)
-    if (u <= hit) held = last && front > 0 && front < 2.4 ? clamp(motion.far * size - front, -0.1, 0.36) : 0
+    if (preparing || (!locked && u < hit + .02)) held = last && front > 0 && front < 2.4 ? clamp(motion.far * size - front, -0.1, 0.36) : 0
     mid.x -= motion.side * size * u
     mid.z -= ground * size + held * ease(u, motion.beats ? hit - 0.12 : 0.06, hit) * ease(u, 1, hit + 0.1)
     // The athletes used longer stances than the fighters. Raise the seat over the shorter base.
@@ -527,6 +532,50 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     if (!kick) for (const { arm, s: n } of sides) if (n === s || a.clip === 'twin-palms') arm.hold(now.joint ? rest : 1, palm && !now.joint ? 1.05 : 0, last ? pulse(u, 0.08, hit - 0.05, hit + 0.12, hit + 0.34) : touch)
   }
   const mark = new T.Vector3(), origin = new T.Vector3(), axis = new T.Vector3()
+  const recoilMark = new T.Vector3(), follow = new T.Vector3()
+  let applied: FighterState['attack'] = null, lastBeat = 0, locked = false, recoil = false
+  let preparing = false, prepared = false
+  const approach = new T.Vector3(), prediction = new T.Vector3()
+  // Sample the plant at the intended beat once, before committing weight.
+  // This gives the pelvis a continuous path even when a glove crosses the
+  // line of the blow. Update for a moving rival, then refine at contact.
+  function anticipate(state: FighterState, other: FighterState, rival: FighterView, clip: string | number) {
+    const a = state.attack!, duration = state.modeDuration
+    const beat = typeof a.clip === 'string' ? blow(MOTIONS[a.clip], a.u).hit : a.hit
+    const time = (a.u - beat) * duration
+    if (a !== applied || beat !== lastBeat) {
+      prepared = false
+      locked = false
+      applied = a
+      lastBeat = beat
+    }
+    if (time >= 0 || time < -.205 || (a.slot === 'special' && (big || brass || dusk || pollen || rime))) return
+    const dx = other.pos.x - state.pos.x, dz = other.pos.z - state.pos.z
+    if (Math.hypot(dx,dz) > def.moves[a.move].range + .2) return
+    const ticks = Math.ceil(-time * 120 - .000001)
+    const h = ticks / 120
+    const y = state.pos.y + (state.grounded ? 0 : h * (state.vel.y - 7 * (h + 1/120)))
+    v.set(dx*cos(state.yaw)-dz*sin(state.yaw), other.pos.y - y, dx*sin(state.yaw)+dz*cos(state.yaw))
+    if (prepared && prediction.distanceToSquared(v) < .0025) return
+    prediction.copy(v)
+    preparing = true
+    const future = { ...state, attack: { ...a, u: a.u + h/duration }, pos: { ...state.pos, y } }
+    const previous = lastAttack, carry = held
+    root.position.y = y
+    sample(clip, future.attack.u)
+    if (typeof a.clip === 'string') recorded(future,other)
+    else strike(future,other)
+    target(future,other,rival)
+    if (reach) {
+      finish(0, 0)
+      prepared = true
+    }
+    lastAttack = previous
+    held = carry
+    root.position.y = state.pos.y
+    preparing = false
+    reach = 0
+  }
   const swing = new T.Quaternion(), inverse = new T.Matrix4()
   // The event is on the first fixed tick crossing the beat. Work in seconds
   // around that tick so fast jabs and long spinning clips have the same apex.
@@ -535,26 +584,30 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     if (a.slot === 'special' && (big || brass || dusk || pollen || rime)) return
     const clip = typeof a.clip === 'string' ? MOTIONS[a.clip] : null
     const beat = clip ? blow(clip, a.u) : null
-    const time = (a.u - (beat?.hit ?? a.hit)) * state.modeDuration - .004
+    const hit = beat?.hit ?? a.hit
+    const time = (a.u - hit) * state.modeDuration - .004
     const quick = !!clip?.beats && beat !== clip
-    const span = quick ? .156 : .195
+    const span = quick ? .15 : .195
     if (abs(time) >= span || other.mode === 'rising') return
     const dx = other.pos.x - state.pos.x, dz = other.pos.z - state.pos.z
     const range = Math.hypot(dx,dz)
     const forward = dx * sin(state.yaw) + dz * cos(state.yaw)
-    const weight = ease(range, m.range + .17, m.range) * ease(forward / (range || 1), .34, .56)
+    const weight = locked ? 1 : ease(range, m.range + .17, m.range) * ease(forward / (range || 1), .34, .56)
     if (!weight) return
     const socket = beat?.limb ?? m.limb
     const kick = socket.startsWith('foot'), joint = beat?.joint
     part = socket === 'chest' ? 'Arm' : joint ? kick ? 'Shin' : 'Fore' : kick ? 'Foot' : 'Fist'
     side = part === 'Arm' || m.kind === 'throw' || a.clip === 'twin-palms' || a.clip === 'dropkick' ? 0 : socket.endsWith('R') ? 1 : -1
-    reach = weight * ease(abs(time), span, .088)
-    retreat = .175 * ease(abs(time), 0, .081)
+    reach = weight * ease(abs(time), span, quick ? .061 : .085)
+    retreat = .21 * ease(abs(time), .0045, .061)
     root.updateMatrix()
     inverse.copy(root.matrix).invert()
     const high = quick || m.kind === 'high'
     mark.copy(other.pos).applyMatrix4(inverse)
     mark.y += high ? 1.42 : a.clip === 'twin-palms' || joint ? 1.01 : 1.1
+    if (a.clip === 'lead-head-kick') mark.y += .07
+    if (a.clip === 'front-kick') mark.y -= big ? .087 : .04
+    if (a.clip === 'flying-side-kick' && ninja) mark.y += .092
     mark.z -= other.id === 'basalt' || other.id === 'brass' ? .24 : .175
     if (m.kind === 'low') {
       // Pick the leading shin in attack space, including a changed stance.
@@ -569,7 +622,15 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
       rival.socket('fistL', v).applyMatrix4(inverse)
       if (v.z < mark.z) mark.copy(v)
     }
-    const aim = weight * ease(abs(time), span, .034)
+    // Keep the original line after the hit. Do not chase a head or hand
+    // as it whips away, or pull the attacker along with the falling rival.
+    recoil = locked
+    if (recoil) mark.copy(recoilMark)
+    else if (!preparing && a.u >= hit && weight > .99) {
+      recoilMark.copy(mark)
+      locked = true
+    }
+    const aim = weight * ease(abs(time), span, quick ? .082 : .086)
     if (part === 'Arm') {
       spine.rotateX((big ? .51 : .31) * aim)
       hip.position.y -= (big ? .19 : .105) * aim
@@ -581,7 +642,10 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     if (part === 'Arm') return
     for (let i = 0; i < 2; i++) {
       const { s, arm, leg } = sides[i]
-      if (side && s !== side) continue
+      if (side && s !== side) {
+        if (quick) hand(arm,s,s*.21,1.29,.21,aim*.86)
+        continue
+      }
       const limb = kick ? leg : arm
       point(limb.upper, origin)
       limb.goal.copy(mark)
@@ -608,7 +672,19 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
   function connect(rival: FighterView) {
     root.matrixWorld.copy(root.matrix)
     top.updateMatrixWorld(true)
-    const delta = probe.align(rival, part, side, retreat).multiplyScalar(reach)
+    const delta = axis
+    if (preparing || (!recoil && (!prepared || locked))) {
+      delta.copy(probe.align(rival, part, side, retreat))
+      if (preparing) {
+        approach.copy(delta)
+        return
+      }
+      follow.copy(delta)
+    } else {
+      delta.copy(recoil ? follow : approach)
+      delta.z -= retreat * (part === 'Fist' ? .7 : .88)
+    }
+    delta.multiplyScalar(reach)
     for (const { leg } of sides) {
       point(leg.tip, leg.goal)
       leg.pole.copy(point(leg.upper,v)).add(leg.goal).multiplyScalar(-.5).add(point(leg.lower,v))
@@ -619,9 +695,21 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     for (const { leg, s } of sides) {
       if ((part === 'Foot' || part === 'Shin') && (!side || side === s)) continue
       if (leg.goal.y > sole + .115) continue
+      // A long step must land under the hip, not hang above the floor
+      // beyond the length of the support leg.
+      point(leg.upper, v)
+      const span = Math.sqrt(Math.max(0, (leg.a + leg.b - .002)**2 - (v.y - leg.goal.y)**2))
+      const dist = Math.hypot(leg.goal.x - v.x, leg.goal.z - v.z)
+      if (dist > span) {
+        leg.goal.x = mix(v.x, leg.goal.x, span/dist)
+        leg.goal.z = mix(v.z, leg.goal.z, span/dist)
+      }
+      swing.setFromRotationMatrix(leg.tip.matrixWorld)
       if (leg.pole.lengthSq() < .001) leg.pole.set(s*.3,0,1)
       leg.solve()
-      leg.settle()
+      leg.tip.quaternion.setFromRotationMatrix(leg.lower.matrixWorld).invert().multiply(swing)
+      leg.tip.updateMatrixWorld(true)
+      leg.settle(0, true)
     }
     const low = floor() + Math.max(0, root.position.y)
     if (low < 0) hip.position.y -= low
@@ -1012,9 +1100,11 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
             : grounded
               ? 'free'
               : 'jump'
+    const clip = attack?.move === 'cross' && straight ? straight : attack?.clip ?? (guarding ? def.guardClip : def.stanceClip)
+    if (attack && other && rival) anticipate(state, other, rival, clip)
     begin(
       key,
-      attack?.move === 'cross' && straight ? straight : attack?.clip ?? (guarding ? def.guardClip : def.stanceClip),
+      clip,
       attack?.u ?? (guarding ? 0.45 : (clock / animations[0].duration) % 1),
       dt,
     )
@@ -1034,7 +1124,10 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
         clamp((pos.y - other.pos.y + (big ? 0.17 : other.id === 'basalt' ? -0.17 : 0)) * 0.44, -0.32, 0.32),
       )
     }
-    if (!attack) lastAttack = null
+    if (!attack) {
+      lastAttack = applied = null
+      locked = prepared = false
+    }
     if (typeof attack?.clip === 'string') recorded(state, other)
     else if (attack) strike(state, other)
     else if (mode === 'stun' || mode === 'grabbed') hurt(state, u)
