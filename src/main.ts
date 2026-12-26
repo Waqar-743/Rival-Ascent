@@ -37,7 +37,7 @@ try {
 const stage = createStage(document.getElementById('view') as HTMLCanvasElement)
 stage.restored = () => guard(async () => arena?.refresh())
 const input = createInput(window)
-const director = createDirector(stage)
+const director = createDirector(stage, true)
 const audio = createAudio()
 
 let flow: Flow = 'boot'
@@ -218,20 +218,24 @@ function change(go: () => void) {
   cut = { wait: settings.reducedMotion ? 0 : 0.27, go }
 }
 const decided = () => { const { winner, wins } = match!.state; return winner !== null && wins[winner] >= config!.target }
-/** Every round ends with a film of its last blow. */
+// The bell has no finishing blow to replay.
+let knockout = false, elapsed = 0
+const recovery = [-1, -1]
 function startReplay() {
   flow = 'replay'
   input.clear()
   ui.subtitle(null)
   ui.show('film')
-  director.startReplay()
+  if (knockout) director.startReplay()
+  else endReplay(true)
 }
-function endReplay() {
+function endReplay(covered = false) {
+  const transition = (go: () => void) => covered ? go() : change(go)
   if (decided()) {
     const w = match!.state.winner!
-    return change(() => { flow = 'victory'; director.startVictory(views[w], views[1 - w]) })
+    return transition(() => { flow = 'victory'; director.startVictory(views[w], views[1 - w], knockout) })
   }
-  change(() => {
+  transition(() => {
     // The round-end pause is over; the next thing on the screen is the next round.
     while (match!.state.phase === 'roundEnd') match!.step(input.read(0), 0)
     accumulator = 0
@@ -285,7 +289,7 @@ function onEvent(e: GameEvent) {
     finisher = ''
     if (e.final) audio.setMusic('final', config!.arena)
   }
-  else if (e.type === 'matchEnd') { flow = 'ko'; koTimer = 1.6 }
+  else if (e.type === 'matchEnd') { flow = 'ko'; koTimer = .42 }
 }
 
 /* ───────── frame ───────── */
@@ -296,6 +300,24 @@ function frame(now: number) {
   last = now
   step(raw)
 }
+// A presentation clock survives the terminal rules state and the wipe.
+// Finish the actual attack and land airborne fighters before changing stance.
+function poseSide(i: number, dt: number) {
+  const m = match!.state, s = m.fighters[i], v = views[i]
+  if (m.phase === 'ko' || m.phase === 'roundEnd' || m.phase === 'matchEnd') {
+    const down = knockout && !s.hp
+    const ready = down ? elapsed >= .8 : s.grounded && (!s.attack || s.attack.u >= .98 || elapsed >= .7)
+    if (ready && recovery[i] < 0) recovery[i] = elapsed
+    if (recovery[i] >= 0) {
+      v.root.position.copy(s.pos)
+      v.root.rotation.set(0, s.yaw, 0)
+      v.perform(down ? 'fallen' : m.winner === i ? 'recover' : 'defeat', elapsed - recovery[i], dt)
+      return
+    }
+  }
+  v.update(s, m.fighters[1-i], dt, views[1-i])
+}
+
 const pending: GameEvent[] = []
 function step(raw: number) {
   ui.update(raw)
@@ -324,8 +346,14 @@ function step(raw: number) {
     if (dt > 0) {
       // Resolve the receiving stance before aiming the blow at it.
       const first = a.attack && !b.attack ? 1 : 0
-      views[first].update(state.fighters[first], state.fighters[1-first], dt, views[1-first])
-      views[1-first].update(state.fighters[1-first], state.fighters[first], dt, views[first])
+      const bell = pending.find(e => e.type === 'ko' || e.type === 'timeUp')
+      if (bell) {
+        elapsed = 0
+        knockout = bell.type === 'ko'
+        recovery.fill(-1)
+      } else if (state.phase !== 'fight' && state.phase !== 'intro') elapsed += dt
+      poseSide(first, dt)
+      poseSide(1-first, dt)
     }
     for (const e of pending) {
       if (e.type === 'hit' || e.type === 'block') {

@@ -36,7 +36,7 @@ const stories: Partial<Record<FighterState['id'], string>> = {
 /** Real seconds the lens spends circling a fighter who gathers a special. */
 const HERO = 1.35
 type Mode = 'arena' | 'title' | 'walkout' | 'match' | 'select' | 'replay' | 'victory'
-export function createDirector(stage: Stage): Director & { dispose(): void } {
+export function createDirector(stage: Stage, deferMatchFrame = false): Director & { dispose(): void } {
   const { camera: cam, fx } = stage,
     vfx = effects(stage),
     tape = recorder(),
@@ -423,6 +423,7 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
     vfx.begin(t, quiet)
   }
   const shown: MoveKey[] = ['star', 'spin', 'heavy', 'kick', 'special', 'dash']
+  let knockout = false
   function solo(v: FighterView) {
     const win = mode === 'victory'
     place(v, 0, 0, -0.18)
@@ -435,9 +436,8 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
     if (win) {
       const l = views[1]
       place(l, -1.84, -2.45, 0.67)
-      l.perform('defeat', t, dt)
-      if (t < 5.4) v.perform('victory', t * 0.72, dt)
-      else act(v, null, 0, dt)
+      l.perform(knockout ? 'fallen' : 'defeat', t + 2, dt)
+      v.perform('victory', t * .82, dt)
       done = t >= 5.4
       cue(0.52, 'riser')
       cue(1.14, 'bass')
@@ -469,7 +469,7 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
       sign = Math.sign(e.dir.x * cos(yaw) - e.dir.z * sin(yaw)) || 1
       trauma = min(1, 0.32 + e.damage * 0.021)
       // Both bodies hold still at contact, longer for harder blows.
-      stop = e.final ? 0.2 : heavy ? 0.16 : e.slot === 'heavy' ? 0.125 : min(0.105, 0.038 + e.damage * 0.0036)
+      stop = e.final ? .105 : heavy ? .117 : e.slot === 'heavy' ? 0.125 : min(0.105, 0.038 + e.damage * 0.0036)
       if (heavy || e.slot === 'heavy' || e.final) punch = 1
       else punch = max(punch, e.slot === 'punch' ? 0.18 : 0.45)
       slow = e.final ? 1.64 : heavy ? 0.46 : e.counter ? 0.26 : 0
@@ -495,7 +495,10 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
       hero = 0
       trauma = 1
       slow = 1.67
-    } else if (e.type === 'quake' || e.type === 'block') trauma = e.type === 'quake' ? 0.84 : 0.28
+    } else if (e.type === 'block') {
+      trauma = .28
+      stop = .05
+    } else if (e.type === 'quake') trauma = .84
   }
   function fight(m: MatchState) {
     const a = m.fighters[0],
@@ -590,14 +593,12 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
     }
     // Take the first strides at 0.85x, decelerate into contact, then hold the recorded pose.
     const approach = clamp(t / 1.45)
-    const time = quiet
-      ? (t - 2) * 0.4
-      : t < 1.45
-        ? -0.8 + approach * (1.23 - 0.43 * approach)
-        : max(0, t - 2.4) * 0.34
-    const freeze = quiet ? 0 : ease((t - 1.14) / 0.31) * (1 - ease((t - 2.4) / 0.42))
+    const time = t < 1.45
+      ? tape.lead * (approach * (1.55 - .55 * approach) - 1)
+      : max(0, t - (quiet ? 1.45 : 1.53)) * .46
+    const freeze = quiet ? 0 : ease((t - 1.14) / .31) * (1 - ease((t - 1.53) / .42))
     fx.saturation = -0.49 * freeze
-    cue(quiet ? 2 : 1.45, 'bass')
+    cue(1.45, 'bass')
     const actors = tape.sample(time, views, replayEvent)
     const a = views[0].root.position,
       b = views[1].root.position
@@ -624,8 +625,8 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
       1.4 + dist * 0.5,
     )
     fx.letterbox = 0.65
-    done = t >= 5.65
-    const flow = quiet ? 0.4 : t < 1.45 ? (1.23 - 0.86 * approach) / 1.45 : t < 2.4 ? 0 : 0.34
+    done = time >= .98
+    const flow = t < 1.45 ? tape.lead * (1.55 - 1.1 * approach) / 1.45 : time === 0 ? 0 : .46
     vfx.begin(t, quiet)
     for (let i = 0; i < 2; i++) {
       const r = actors[i]
@@ -658,7 +659,8 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
     startReplay() {
       start('replay', views[0], views[1])
     },
-    startVictory(a, b) {
+    startVictory(a, b, koFinish = false) {
+      knockout = koFinish
       start('victory', a, b)
     },
     event(e) {
@@ -693,7 +695,7 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
       if (mode === 'victory') t = 5.4
     },
     update(raw, m) {
-      if (done && mode !== 'victory') return 1
+      if (done && mode !== 'victory' && mode !== 'replay') return 1
       if (disposed || !views.length || (mode === 'match' && !m)) return 1
       quiet = api.reducedMotion
       for (const v of views) v.root.userData.reducedMotion = quiet
@@ -751,7 +753,10 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
           if (!flash) hitSide = -1
         }
       }
-      if (mode === 'match') return scale
+      if (mode === 'match') {
+        if (!deferMatchFrame) api.present(m!, scale)
+        return scale
+      }
       for (let i = 0; i < views.length; i++) vfx.shadow(views[i])
       vfx.end(dt * (mode === 'replay' && scale === 0 ? 0.045 : max(0.13, scale)))
       return scale

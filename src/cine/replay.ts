@@ -1,4 +1,4 @@
-﻿import type { FighterView, GameEvent, MatchState, MoveKey } from '../contract'
+import type { FighterView, GameEvent, MatchState, MoveKey } from '../contract'
 const capacity = 384
 const track = () => ({
   pose: new Float32Array(0),
@@ -36,8 +36,7 @@ export function recorder() {
     while (stamped < written) {
       const item = events[stamped++ % 256]
       item.time = m.time
-      // When the clock runs out, a blow from the last moments still makes the better film.
-      if (item.event?.type === 'hit' || (item.event?.type === 'timeUp' && contact < m.time - 3)) contact = m.time
+      if (item.event?.type === 'hit') contact = m.time
     }
     if (m.time === last) return
     const f = frames[count++ % capacity]
@@ -76,6 +75,9 @@ export function recorder() {
     reset,
     push,
     sample,
+    get lead() {
+      return Math.min(.8, Math.max(0, contact - frames[Math.max(0,count-capacity) % capacity].time))
+    },
     get ready() {
       return count > 1
     },

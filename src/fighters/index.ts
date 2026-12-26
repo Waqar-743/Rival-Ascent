@@ -180,7 +180,8 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     if (w > 0 && switchingGuard) solveSteps(dt)
     const footwork = (last === 'free' || last === 'guard' || last === 'walkout') && (w === 0 || switchingGuard)
     for (let i = 0; i < 2; i++) {
-      sides[i].leg.settle(0, footwork && steps.feet[i].lift === 0)
+      const standing = last === 'victory' || last === 'defeat' || last === 'recover'
+      sides[i].leg.settle(0, standing || (footwork && steps.feet[i].lift === 0))
       sides[i].arm.settle(rest)
     }
     const low = floor() + Math.max(0, root.position.y)
@@ -652,7 +653,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     // Let the head lead on a high hit and the pelvis lead on a sweep.
     const recoil = caught ? 1 : (0.66 + 0.6 * hitForce) * mix(0.6, 1, ease(modeTime, 0, 0.05)) * ease(u, 1, 0.34)
     const snap = pulse(modeTime, 0, .046, .061, .19) * hitForce
-    const twist = (caught ? (abs(lateral) > 0.13 ? lateral : 0.4) : -0.62 * hitTurn) * recoil
+    const twist = (caught ? (abs(lateral) > 0.13 ? lateral : 0.4) : .47 * lateral - .62 * hitTurn) * recoil
     hip.position.y -= recoil * (low ? 0.24 : 0.074)
     hip.position.z -= recoil * 0.095
     spine.rotateZ(twist * 0.39)
@@ -684,7 +685,15 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
       hand(arm, s, s * (big ? 0.55 : 0.39), caught ? 1.12 : high ? 1.33 : 0.99, high ? 0.08 : 0.36, recoil * 0.86)
     }
   }
-  function floorPose(t: number, rising: boolean) {
+  function floorPose(t: number, rising: boolean, restTime = 0, state?: FighterState) {
+    const quiet = !!root.userData.reducedMotion
+    const lift = (quiet ? .55 : 1) * (1 - Math.exp(-restTime * 4))
+    const breath = lift * sin(restTime * 3.65)
+    const effort = lift * pulse(restTime % 5.9, .45, 1.34, 1.48, 2.31)
+    const reach = lift * pulse((restTime + .28) % 4.1, .35, .93, 1.24, 1.95)
+    const recoil = state && !rising ? (quiet ? .55 : 1) * (state.hitForce + .54) * pulse(t, 0, .085, .11, .39) : 0
+    const twist = (state?.hitTurn ?? 1) * recoil
+    const high = state?.hitKind === 'high', low = state?.hitKind === 'low'
     const fall = rising ? ease(t, 0.88, 0.08) : ease(t, 0.025, 0.54)
     const back = rising ? ease(t, 0.73, 0.025) : ease(t, 0.11, 0.64)
     const sit = rising ? pulse(t, 0, 0.37, 0.56, 0.91) : 0
@@ -692,7 +701,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     const angle = fall * Math.PI * 0.5
     hip.position.set(
       -0.039 * fall,
-      mix(tall(big ? 0.87 : 0.84), 0.05, fall) - sit * 0.141 + 0.041 * bounce,
+      mix(tall(big ? 0.87 : 0.84), 0.05, fall) - sit * 0.141 + 0.041 * bounce - (low ? .142 : .036) * recoil,
       -0.09 * fall,
     )
     hip.rotation.set(-angle, -0.073 * fall, 0.035 * fall)
@@ -708,6 +717,11 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
       -0.36 * back,
       0.05 * back,
     )
+    spine.rotateX((high ? -.22 : low ? .2 : .41) * recoil + .072 * effort)
+    chest.rotateY(-.37 * twist + .052 * reach)
+    chest.rotateX(.047 * breath + .157 * effort)
+    head.rotateX((high ? -.43 : .19) * recoil + .23 * effort + .045 * breath)
+    head.rotateY(-.49 * twist + .13 * lift * sin(restTime * 2.14))
     if (wave) byName.Knot.rotation.set(1.38 * back, 0.4 * back, 0)
     if (nova) {
       byName.Tie.rotation.set(0, 2.24 * back, 0)
@@ -758,14 +772,74 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
         big ? 0.18 : wave ? 0.115 : boxer ? 0.095 : 0.052,
         arm.goal.y - (nova || crane ? 0.032 : boxer ? 0.018 : wave ? 0.015 : 0) * back,
       )
+      if (!straight) {
+        arm.goal.y += .112 * reach + .022 * lift * (1 + sin(restTime * 3.65 - .81))
+        arm.goal.x += .107 * reach
+        arm.goal.z -= .09 * effort
+      } else arm.goal.y += .042 * lift * (1 + cos(restTime * 2.54))
       arm.pole.set(s * 0.8, -0.88 + back, -0.4 + 0.92 * back)
       arm.solve(Math.min(1, fall * 2 + sit))
       arm.hold(0.85, 0.2, fall)
     }
   }
 
+  function stepBack(t: number, s: number) {
+    return s < 0 ? ease(t,.12,.52) : ease(t,.51,.98)
+  }
+  function fitStance(back: number, t: number) {
+    top.updateMatrixWorld(true)
+    let drop = 0
+    for (const {s,leg} of sides) {
+      point(leg.upper, v)
+      const k = stepBack(t, s)
+      const vertical = Math.sqrt(Math.max(0, (leg.a + leg.b - .004)**2 - (s*width - v.x)**2 - (s*depth - back*k - v.z)**2))
+      drop = Math.max(drop, v.y - vertical - sole - .31 * sin(k * Math.PI) * back)
+    }
+    if (drop > 0) {
+      hip.position.y -= drop
+      top.updateMatrixWorld(true)
+    }
+  }
+
+  // The rear foot takes the weight, then the lead foot comes with it.
+  // Keep the planted foot in the same place while the hips travel.
+  function recover(t: number, lost: boolean) {
+    const strength = root.userData.reducedMotion ? .58 : 1
+    const breath = sin(4.2 * t) * strength
+    const back = lost ? .25 : .275
+    const sink = lost ? ease(t, .22, 1.16) : 0
+    const step = ease(t, .14, .83)
+    const dip = .055 * sin(step * Math.PI)
+    hip.position.set(.035 * strength * sin(t * 3.7), tall(.816) - .148 * sink - dip + .018 * breath, -.04 - step * back)
+    hip.rotation.set(.05 + .12 * sink, .094 * cos(t*3), 0)
+    spine.rotation.set(.14 + .6 * sink + .064 * breath, -.12, .045 * sin(3*t))
+    chest.rotation.set(.115 * sink + .055 * breath, .13 * cos(t*2.43), 0)
+    head.rotation.set(.13 + .23 * ease(t,.45,1.06) - .085 * breath - .2*sink, .12*sin(t*2.7), -.11*sink)
+    fitStance(back, t)
+    for (const {s,leg,arm} of sides) {
+      const k = stepBack(t, s)
+      const lift = sin(k * Math.PI) * back
+      plant(leg, s, s*width, sole + .31 * lift, s*depth - back*k, .56*lift)
+      point(leg.lower,v)
+      const relax = ease(t,.24,1.12)
+      hand(arm, s, mix(s * (big ? .48 : .275), v.x, sink),
+        mix(1.35 - relax * (.39 + s * .122) + breath * .047, v.y + .135, sink),
+        mix(.38 - .24 * relax - step * back, v.z - .06, sink))
+    }
+  }
+
   function perform(emote: Emote, t: number, dt: number) {
     begin(emote, 0, (t / animations[0].duration) % 1, dt)
+    if (emote === 'fallen') {
+      floorPose(1, false, t + .19)
+      finish(dt, .15)
+      return
+    }
+    if (emote === 'recover' || emote === 'defeat') {
+      recover(t, emote === 'defeat')
+      finish(dt, .26)
+      return
+    }
     if (emote === 'walkout') {
       clock = t
       gait(dt, 1.25, 0, 1, true, false)
@@ -773,18 +847,29 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
       return
     }
     const bow = emote === 'bow',
-      lost = emote === 'defeat',
+      win = emote === 'victory',
       taunt = emote === 'taunt'
     const a = ease(t, 0, 0.52),
-      b = ease(t, 0.22, 0.84),
+      effort = win ? pulse(t % 3.72, 1.92, 2.63, 2.92, 3.64) * (root.userData.reducedMotion ? .26 : .62) : 0,
+      b = ease(t, .22, .94) * (1 - effort),
       roll = sin(t * 3.7)
-    const dip = bow ? pulse(t, 0, 0.62, 1.26, 1.96) : lost ? a : crane ? pulse(t, 0.39, 0.95, 1.31, 1.88) : 0
+    const dip = bow ? pulse(t, 0, 0.62, 1.26, 1.96) : crane ? pulse(t, 0.39, 0.95, 1.31, 1.88) : 0
     const swagger = taunt ? sin(t * 4.6) : roll * 0.25
-    spine.rotateX((bow ? 0.65 : lost ? 0.48 : 0.39) * dip - (big ? 0.18 : 0.074) * a)
+    spine.rotateX((bow ? 0.65 : 0.39) * dip - (big ? 0.18 : 0.074) * a)
     head.rotateX(0.32 * dip - 0.16 * b)
     chest.rotateY(a * (wave ? 0.37 * roll : boxer ? -0.24 : nova ? 0.26 : 0.09 * swagger))
-    hip.position.y -= lost ? 0.22 * a : 0.048 * dip
-    top.updateMatrixWorld(true)
+    hip.position.y -= .048 * dip
+    if (win) {
+      const k = root.userData.reducedMotion ? .55 : 1
+      hip.position.x += k * .049 * sin(2.5 * t)
+      hip.position.y += .018 * roll * k - .056 * effort
+      spine.rotateX(.21 * effort + .061 * roll * k)
+      chest.rotateZ((dragon || nova ? -.12 : .072) * sin(t * 2.5 - .4) * k)
+      head.rotateY(.21 * sin(t * 1.82) * k)
+      head.rotateX(.28 * effort - .074 * roll * k)
+    }
+    if (win) fitStance(0, t)
+    else top.updateMatrixWorld(true)
     for (let i = 0; i < 2; i++) {
       const { s, leg, arm } = sides[i]
       plant(leg, s, s * width, sole, s * depth)
@@ -797,27 +882,27 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
         y = s > 0 ? 1.25 + 0.92 * b : 1.25 - 0.26 * b
         z = s > 0 ? 0.3 - 0.16 * b : 0.3 - 0.36 * b
       } else if (dusk && !bow) {
-        x = s * (lost ? 0.28 : taunt ? 0.23 : 0.42 - 0.36*b)
-        y = lost ? 0.68 : taunt ? 1.33 + s*0.22*swagger : 1.23 + s*0.13
-        z = lost ? 0.25 : taunt ? 0.55 : 0.44
+        x = s * (taunt ? 0.23 : 0.42 - 0.36*b)
+        y = taunt ? 1.33 + s*0.22*swagger : 1.23 + s*0.13
+        z = taunt ? 0.55 : 0.44
       } else if (pollen && !bow) {
-        x = s * (lost ? 0.37 : taunt ? 0.58 : 0.54 + 0.12 * cos(t*3 + s))
-        y = lost ? 0.39 : taunt ? 1.27 + 0.3*s*swagger : 1.62 + 0.15*roll*s
-        z = lost ? 0.26 : 0.19
+        x = s * (taunt ? 0.58 : 0.54 + 0.12 * cos(t*3 + s))
+        y = taunt ? 1.27 + 0.3*s*swagger : 1.62 + 0.15*roll*s
+        z = 0.19
       } else if (brass && !bow) {
-        x = s * (lost ? 0.4 : taunt ? 0.37 + 0.17 * swagger : 0.69)
-        y = lost ? 0.43 : taunt ? 1.07 : 1.24 + 0.37 * b
-        z = lost ? 0.4 : 0.34
+        x = s * (taunt ? 0.37 + 0.17 * swagger : 0.69)
+        y = taunt ? 1.07 : 1.24 + 0.37 * b
+        z = 0.34
       } else if (rime && !bow) {
-        x = s * (lost ? 0.22 : taunt ? 0.2 : 0.25 + 0.36 * b)
-        y = lost ? (s < 0 ? 0.68 : 1.28) : taunt ? 1.5 + s * 0.11 * swagger : 1.3 + s * 0.59 * b
-        z = lost ? 0.34 : taunt ? 0.35 + 0.1 * swagger : 0.14
-      } else if (ninja && !bow && !lost) {
+        x = s * (taunt ? 0.2 : 0.25 + 0.36 * b)
+        y = taunt ? 1.5 + s * 0.11 * swagger : 1.3 + s * 0.59 * b
+        z = taunt ? 0.35 + 0.1 * swagger : 0.14
+      } else if (ninja && !bow) {
         // the seal of two hands; in a taunt one hand calls the rival closer
         x = taunt && s > 0 ? 0.16 : s * mix(0.3, 0.035, b)
         y = taunt && s > 0 ? 1.3 + 0.07 * swagger : 1.25 + s * 0.06 * b
         z = taunt && s > 0 ? 0.52 + 0.07 * swagger : 0.31
-      } else if (dragon && !bow && !lost) {
+      } else if (dragon && !bow) {
         if (s > 0) {
           x = taunt ? 0.12 : 0.36
           y = taunt ? 1.33 + 0.1 * swagger : 1.3 + 0.84 * b
@@ -827,14 +912,14 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
           y = taunt ? 1.22 : 0.98
           z = taunt ? 0.26 : 0.12
         }
-      } else if (agent && !bow && !lost) {
+      } else if (agent && !bow) {
         // he sets his tie, the other hand rests on the waistcoat
         x = s > 0 ? (taunt ? 0.12 : 0.02 + 0.012 * sin(t * 7)) : -0.14
         y = s > 0 ? (taunt ? 1.24 + 0.05 * swagger : 1.36) : 1.02
         z = s > 0 ? (taunt ? 0.5 : 0.24) : 0.25
-      } else if (lost || bow) {
+      } else if (bow) {
         x = s * (big ? 0.53 : 0.24)
-        y = (lost ? 0.52 : 0.88) + 0.11 * s
+        y = 0.88 + 0.11 * s
         z = 0.19 + 0.18 * dip
       } else if (boxer) {
         if (taunt) {
@@ -862,6 +947,11 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
         x = s * (0.68 - 0.6 * b)
         y = 1.43 - 0.14 * b - 0.31 * dip
         z = 0.4 + 0.21 * dip
+      }
+      if (win) {
+        x += s * (.043 * roll - .105 * effort)
+        y += .05 * sin(3.7*t - .5*s) - (agent || ninja ? .065 : .145) * effort
+        z += .1 * effort + .032 * cos(3*t + s)
       }
       hand(arm, s, x, y, z, a, big ? 1.42 : 0.58)
       arm.hold(bow ? 0.1 : rest, 0, a)
@@ -892,8 +982,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
         root.position.z -= k * sin(shiver * 95) * sin(yaw)
         shiver *= 0.87
       }
-      // A hard kick to the head spins the body once round before it lands.
-      if (mode === 'down' && state.hitKind === 'high' && state.hitForce > 0.62) root.rotation.y -= state.hitTurn * tau * ease(modeTime / modeDuration, 0, 0.52)
+
     }
     if (mode === 'lose' && state.hp <= 0) {
       begin('down', 0, 0, dt)
@@ -949,7 +1038,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     if (typeof attack?.clip === 'string') recorded(state, other)
     else if (attack) strike(state, other)
     else if (mode === 'stun' || mode === 'grabbed') hurt(state, u)
-    else if (mode === 'down' || mode === 'rising') floorPose(u, mode === 'rising')
+    else if (mode === 'down' || mode === 'rising') floorPose(u, mode === 'rising', Math.max(0, modeTime - .61), state)
     else if (charging) charge(0.18 + 0.82 * ease(state.charge), dt, speed, dx, dz)
     else if (mode === 'dodge' || !grounded) {
       const slide = mode === 'dodge'

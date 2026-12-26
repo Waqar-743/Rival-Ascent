@@ -216,7 +216,7 @@ export interface InputSource {
 }
 
 /** src/fighters/index.ts → export function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Promise<FighterView>. variant 1 = recoloured outfit for mirror matches. */
-export type Emote = 'walkout' | 'taunt' | 'victory' | 'defeat' | 'bow'
+export type Emote = 'walkout' | 'taunt' | 'victory' | 'defeat' | 'bow' | 'recover' | 'fallen'
 export interface FighterView {
   readonly id: FighterId
   readonly root: T.Group
@@ -283,7 +283,7 @@ export interface Director {
   startMatch(a: FighterView, b: FighterView, arena: ArenaView): void
   /** Uses frames recorded by update() during the match. */
   startReplay(): void
-  startVictory(winner: FighterView, loser: FighterView): void
+  startVictory(winner: FighterView, loser: FighterView, knockout?: boolean): void
   /** Advance camera, vfx and the active film. rawDt is wall time. Returns the time scale the simulation should use. */
   update(rawDt: number, match: MatchState | null): number
   /** Finish the match frame after both poses and events are available. */
