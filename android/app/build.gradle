@@ -78,3 +78,15 @@ def copyGame = tasks.register('copyGame', Sync) {
     }
 }
 tasks.named('preBuild') { dependsOn copyGame }
+
+// Exercise the real UDP protocol on the build machine without Android or a test library.
+def compilePeerTest = tasks.register('compilePeerTest', JavaCompile) {
+    source 'src/main/java/com/rivalascent/game/Peer.java', 'src/test/java/com/rivalascent/game/PeerTest.java'
+    classpath = files()
+    destinationDirectory = layout.buildDirectory.dir('peerTest')
+}
+def peerTest = tasks.register('peerTest', JavaExec) {
+    classpath = files(compilePeerTest)
+    mainClass = 'com.rivalascent.game.PeerTest'
+}
+tasks.matching { it.name == 'check' || it.name == 'test' }.configureEach { dependsOn peerTest }
