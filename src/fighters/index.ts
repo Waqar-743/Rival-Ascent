@@ -93,6 +93,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
   const rest = boxer ? 0.4 : big || brass ? 0.45 : 0.25
   const sides = [-1, 1].map((s) => ({
     s,
+    anchor: new T.Vector3(),
     leg: chain('Thigh', 'Shin', 'Foot', s),
     arm: chain('Arm', 'Fore', 'Fist', s),
   }))
@@ -749,6 +750,9 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
       delta.copy(probe.align(rival, part, side, retreat))
       if (preparing) {
         approach.copy(delta)
+        if (!prepared) {
+          for (const {leg,anchor} of sides) point(leg.tip,anchor).applyMatrix4(root.matrixWorld)
+        }
         return
       }
       follow.copy(delta)
@@ -764,10 +768,18 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     if (turn) delta.applyQuaternion(q.copy(turn.quaternion).invert())
     hip.position.add(delta)
     top.updateMatrixWorld(true)
-    for (const { leg, s } of sides) {
+    for (const { leg, s, anchor } of sides) {
       if ((part === 'Foot' || part === 'Shin') && (!side || side === s)) continue
       const planted = ease(leg.goal.y, sole + .2, sole + .035) * ease(reach,0,.45)
       if (!planted) continue
+      // Hold the support ankle in world space while the pivot turns.
+      // Release into the recorded step as the heel comes off the floor.
+      if (prepared && anchor.y < sole + .085 && root.position.y < .01) {
+        const lock = planted * ease(reach,.4,1)
+        v.copy(anchor).applyMatrix4(inverse)
+        leg.goal.x = mix(leg.goal.x,v.x,lock)
+        leg.goal.z = mix(leg.goal.z,v.z,lock)
+      }
       leg.goal.lerp(point(leg.tip, v), 1 - planted)
       // A long step must land under the hip, not hang above the floor
       // beyond the length of the support leg.
