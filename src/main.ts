@@ -1,5 +1,5 @@
 /** Wires the modules together: boot, menus, match flow, the frame loop. */
-import { STEP, type ArenaId, type ArenaView, type Difficulty, type Director, type FighterId, type FighterView, type GameEvent, type Match, type MatchConfig, type ResultInfo, type Settings } from './contract'
+import { STEP, type ArenaId, type ArenaView, type Difficulty, type Director, type FighterId, type FighterState, type FighterView, type GameEvent, type Match, type MatchConfig, type ResultInfo, type Settings } from './contract'
 import { ARENA_ORDER, ladderRivals, FIGHTERS } from './data'
 import { createStage } from './render'
 import { loadArena } from './arena'
@@ -221,6 +221,7 @@ const decided = () => { const { winner, wins } = match!.state; return winner !==
 // The bell has no finishing blow to replay.
 let knockout = false, elapsed = 0
 const recovery = [-1, -1]
+const finishing: FighterState[] = []
 function startReplay() {
   flow = 'replay'
   input.clear()
@@ -314,6 +315,16 @@ function poseSide(i: number, dt: number) {
       v.perform(down ? 'fallen' : m.winner === i ? 'recover' : 'defeat', elapsed - recovery[i], dt)
       return
     }
+    // The slow lens can render the same fixed tick several times. Sample
+    // the finishing clip on the continuous clock without writing to rules.
+    const pose = finishing[i]
+    if (elapsed > 0) {
+      pose.grounded = s.grounded
+      pose.modeTime += dt
+      if (pose.attack) pose.attack.u = Math.min(1, pose.modeTime / pose.modeDuration)
+    }
+    v.update(pose, m.fighters[1-i], dt, views[1-i])
+    return
   }
   v.update(s, m.fighters[1-i], dt, views[1-i])
 }
@@ -351,6 +362,7 @@ function step(raw: number) {
         elapsed = 0
         knockout = bell.type === 'ko'
         recovery.fill(-1)
+        for (const s of state.fighters) finishing[s.side] = { ...s, attack: s.attack && { ...s.attack } }
       } else if (state.phase !== 'fight' && state.phase !== 'intro') elapsed += dt
       poseSide(first, dt)
       poseSide(1-first, dt)
