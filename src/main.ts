@@ -112,6 +112,7 @@ const ui = createUI(document.getElementById('ui')!, {
     })
   },
   start: begin,
+  startLinked() { return 'Connected. The fight comes in the next step.' },
   pause(on) {
     if (flow !== 'match') return
     paused = on

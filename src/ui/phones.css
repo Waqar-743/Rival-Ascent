@@ -1,0 +1,48 @@
+/* The extra mode sits beside the other fights. Keep the four utility buttons together. */
+.ra .menu:has([data-id=phones]) article { gap:.35em }
+.ra .menu:has([data-id=phones]) .logo { margin-bottom:.25em }
+.ra .phones article { width:min(52vw,86vh); gap:.55em }
+.ra .phones .back { position:absolute; top:max(2vh,env(safe-area-inset-top)); right:8% }
+.ra .phones .item { background:var(--ink); color:var(--paper); margin-top:.32em }
+.ra .phones .item:is(:focus,:hover) { color:var(--ink); background:var(--lime) }
+.ra .phones p { font-size:1.08em; max-width:30em }
+.ra .phones [role=alert] { color:#9f2719; font-weight:800 }
+.ra .phones .ip,.ra .phones .digits {
+ display:grid; gap:.2em; padding:.8em 1.2em; background:var(--ink); color:var(--lime); clip-path:var(--brush)
+}
+.ra .phones .ip output { font:400 2.1em/1.25 Anton,sans-serif; letter-spacing:.035em }
+.ra .phones .digits { text-align:center; font-size:1.22em; padding:.52em; font-variant-numeric:tabular-nums }
+.ra .phones .keypad { display:grid; gap:.32em; grid-template-columns:repeat(3,1fr) }
+.ra .keypad button { min-height:44px; justify-content:center; background:#38281216; font-size:1.25em; font-weight:800 }
+.ra .keypad button:is(:focus,:hover) { background:var(--lime) }
+.ra .phones .pair { display:grid; grid-template-columns:1fr 1fr; gap:.36em }
+.ra .pair>div {
+ display:flex; align-items:center; gap:.7em; padding:.28em .5em; background:var(--ink); color:var(--paper);
+ text-transform:uppercase; font-size:.86em; letter-spacing:.05em; transform:skew(-4deg)
+}
+.ra .pair .locked { color:var(--lime) }
+.ra .pair .face { width:3.5em; margin:0 }
+.ra .pair strong { display:block; font:400 1.62em/1.2 Anton,sans-serif }
+.ra .phones .lineup [aria-pressed=true] { color:var(--ink); background:var(--lime); box-shadow:0 0 0 2px var(--ink) }
+.ra .phones .lineup button:focus-visible { outline:3px solid #ad311f }
+.ra .phones .lineup button:disabled { cursor:default }
+.ra .phones div.row { padding-inline:.8em; min-height:2.6em }
+@media (max-height:590px) and (orientation:landscape) {
+ .ra.finger .menu:has([data-id=phones]) .logo { height:22vh; margin:0 auto }
+ .ra .phones article { width:min(61vw,108vh); gap:.36em }
+ .ra .phones h1 { font-size:1.8em }
+ .ra .phones article:has(.lineup) { gap:.28em }
+ .ra .phones .lineup { gap:.36em }
+ .ra .phones .lineup button { position:relative }
+ .ra .phones .lineup span { font-size:1em }
+ .ra .phones .lineup [aria-pressed=true] span { background:var(--lime); color:var(--ink) }
+ .ra .phones .keypad { gap:.22em }
+ .ra .phones .keypad button { min-height:clamp(34px,10vh,44px) }
+ .ra .phones .pair .face { width:3em }
+}
+@media (orientation:portrait) {
+ .ra .phones article { width:100%; gap:.55em }
+ .ra .phones~address { display:none }
+ .ra .phones .back { top:2.4vh }
+ .ra .menu:has([data-id=phones]) .logo { margin:0 auto; width:52% }
+}

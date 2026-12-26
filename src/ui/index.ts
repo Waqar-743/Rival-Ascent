@@ -10,14 +10,18 @@ import { countsForBoard, forget, ranking, scores } from '../record'
 import { fillRivals, placeRival, validRivals, type Slots } from '../ladder'
 import { buildOrder, opponentGrid, progressMap } from './ladder'
 import { inApp, touchScreen } from '../device'
+import { createLink } from '../net/link'
+import { fakeLink } from '../net/fake'
+import { makePhones, type PhoneHost } from './phones'
 import './ui.css'
 import places from './places.webp?url'
 import './places.css'
 import './thumbs.css'
 import './board.css'
 import './ladder.css'
+import './phones.css'
 
-type Page = Screen | 'settings' | 'controls' | 'moves' | 'pause' | 'board' | 'layout' | 'opponent'
+type Page = Screen | 'settings' | 'controls' | 'moves' | 'pause' | 'board' | 'layout' | 'opponent' | 'phones'
 type Choice = Parameters<UIHost['start']>[0]
 const modes = ['ladder', 'single', 'versus', 'training'] as const
 const DEVELOPER = 'Waqar Ahmed'
@@ -77,7 +81,10 @@ const head = (title: string, tag: string) => `<small>${tag}</small><h1>${title}<
 const row = (id: string, label: string, value: string | number) =>
   button(id, `${label}<b>‹ &nbsp; ${value} &nbsp; ›</b>`, 'row')
 const wrap = (i: number, n: number) => (i + n) % n
-export function createUI(root: HTMLElement, host: UIHost): UI {
+export function createUI(root: HTMLElement, host: PhoneHost): UI {
+  const demo = import.meta.env.DEV && location.hash === '#phones'
+  const phones = inApp || demo ? makePhones(demo ? fakeLink() : createLink(window.rivalLink), host, draw) : null
+  if (phones) window.addEventListener('pagehide', phones.reset)
   const s = host.settings
   s.onScreen ??= true
   s.walk ??= 'stick'
@@ -100,7 +107,7 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
     }
   } catch {}
   root.classList.add('ra')
-  root.classList.toggle('finger', touchScreen)
+  root.classList.toggle('finger', touchScreen || demo)
   root.innerHTML = sprite + '<main></main><aside role="status"></aside><address>Rotate for landscape</address>'
   const main = root.querySelector('main')!,
     sub = root.querySelector('aside')!
@@ -194,9 +201,13 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
       case 'menu':
         return (
           logo +
-          labels.map((l, i) => (i === modes.length - 1 ? '<div class="more">' : '') + button(entries[i], icon(entries[i]) + l, 'item')).join('') +
+          labels.map((l, i) => (i === modes.length - 1 ?
+            (phones ? button('phones', icon('phones') + 'Two phones', 'item') : '') + '<div class="more">' : '') +
+            button(entries[i], icon(entries[i]) + l, 'item')).join('') +
           '</div>'
         )
+      case 'phones':
+        return phones!.panel()
       case 'board':
         return board()
       case 'fighter':
@@ -356,6 +367,7 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
   }
   let thumbnails: Promise<void> | undefined
   function show(next: Screen) {
+    if (page === 'phones') phones?.reset()
     // The replay runs over the match page, so a thumb that rests on the stick is still there in the next round.
     const between = (screen === 'match' && next === 'film') || (screen === 'film' && next === 'match')
     paused = false
@@ -382,6 +394,12 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
   function act(id: string, d = 1) {
     if (!id) return
     host.sound(id === 'back' ? 'back' : id === 'enter' ? 'start' : 'confirm')
+    if (page === 'phones') return phones!.act(id, d)
+    if (id === 'phones' && phones) {
+      page = 'phones'
+      draw()
+      return
+    }
     if (id === 'enter') return host.enter()
     if (id === 'skip') return host.skip()
     if (id === 'pause' && hud?.ended) return
@@ -589,9 +607,9 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
       else focus(d > 0 ? 'go' : 'back')
       return true
     }
-    if (all[i]?.closest('.lineup') && (key === 'ArrowUp' || key === 'ArrowDown')) {
-      const grid = all.filter(b => b.closest('.lineup'))
-      const n = grid.indexOf(all[i]) + 6 * d
+    if (all[i]?.closest('.lineup,.keypad') && (key === 'ArrowUp' || key === 'ArrowDown')) {
+      const grid = all.filter(b => b.closest('.lineup,.keypad'))
+      const n = grid.indexOf(all[i]) + (all[i].closest('.keypad') ? 3 : 6) * d
       const adjacent = d < 0 ? all[all.indexOf(grid[0]) - 1] : all[all.indexOf(grid.at(-1)!) + 1]
       focus((grid[n] ?? adjacent)?.dataset.id ?? 'back')
       return true
@@ -641,7 +659,7 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
         if (page !== 'match') e.preventDefault()
         return
       }
-      if (nav(e.shiftKey && e.code === 'Tab' ? 'prev' : e.code)) {
+      if ((page === 'phones' && phones?.keyboard(e.code)) || nav(e.shiftKey && e.code === 'Tab' ? 'prev' : e.code)) {
         e.preventDefault()
         e.stopImmediatePropagation()
       }
@@ -708,6 +726,10 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
             : ''
     },
     update() {
+      if (page === 'phones') {
+        const delay = main.querySelector('[data-delay]')
+        if (delay && delay.textContent !== phones!.delay()) delay.textContent = phones!.delay()
+      }
       let mask = 0
       for (const g of navigator.getGamepads?.() || []) {
         if (!g) continue

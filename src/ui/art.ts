@@ -1,6 +1,7 @@
 ﻿import { FIGHTER_ORDER } from '../data'
 import type { FighterId } from '../contract'
 const paths = {
+  phones: 'M1 5H11V23H1ZM3 7V19H9V7ZM13 1H23V19H13ZM15 3V15H21V3Z',
   ladder: 'M1 21 15 2 23 21 14 13 14 17 11 14Z',
   single: 'M1 1 8 4 18 15 21 12 22 15 15 22 12 21 15 18 4 8ZM23 1 21 8 16 12 13 9ZM7 13 11 17 6 23 1 18Z',
   versus: 'M3 4H10V12H3ZM0 22 2 14H11V21ZM15 4H22V12H15ZM13 22V14H22L24 21Z',
