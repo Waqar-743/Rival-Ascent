@@ -13,10 +13,15 @@ import {
 import { ARENAS, FIGHTERS } from '../data'
 import { flurry, lanceDistance, parry, steps, vanish } from './powers'
 import { atan2, cos, length, sin, sqrt } from './math'
+import { decode, encode, fingerprint, sameShape, validState } from './snapshot'
 import { brain, neutral } from './cpu'
 
 export interface Simulation extends Match {
   step(p1: Intent, yaw: number, p2?: Intent, yaw2?: number): void
+  save(): string
+  /** Pass the expected step for untrusted versus snapshots, taken after drain(). */
+  restore(text: string, networkStep?: number): boolean
+  fingerprint(): number
 }
 
 export const STAR_MIN = 0.72,
@@ -593,9 +598,48 @@ export function createMatch(config: MatchConfig, demoLeft: Difficulty = config.d
       events.push({ type: 'down', side: target, pos: { ...o.pos } })
     }
   }
+  function snapshot() {
+    const { mode, fighters, difficulty, arena, target, roundSeconds } = config
+    return {
+      rules: [mode, fighters, difficulty, arena, target, roundSeconds, config.seed, demoLeft],
+      state, seed, mem, events,
+      brains: mode === 'versus' ? [] : [cpu[0].save(b), cpu[1].save(a)],
+    }
+  }
+  function save() { return encode(snapshot()) }
+  function restore(text: string, networkStep?: number) {
+    let data: ReturnType<typeof snapshot>
+    try {
+      data = decode(text)
+      const current = snapshot()
+      if (!data || encode(data.rules) !== encode(current.rules) ||
+          !Number.isInteger(data.seed) || data.seed < -2147483648 || data.seed > 4294967295 ||
+          !validState(data.state, state, config) || !Array.isArray(data.events) ||
+          !sameShape(data.brains, current.brains) || !sameShape(data.mem, [memory(), memory()]) ||
+          data.mem.some(m => !['','punch','kick','low','special','jump','dodge'].includes(m.key))) return false
+      if (networkStep !== undefined && (config.mode !== 'versus' || data.events.length ||
+          Math.round(data.state.time / dt) !== networkStep)) return false
+    } catch {
+      return false
+    }
+    // The frame loop and the simulation both hold references to these fighters.
+    const { fighters, ...rest } = data.state
+    Object.assign(state, rest)
+    for (const j of sides) {
+      Object.assign(state.fighters[j], { bloom: undefined }, fighters[j])
+      mem[j] = data.mem[j]
+    }
+    seed = data.seed
+    events = data.events
+    data.brains.forEach((brain, j) => cpu[j].restore(brain, state.fighters[1 - j]))
+    return true
+  }
   return {
     config,
     state,
+    save,
+    restore,
+    fingerprint: () => fingerprint(save()),
     drain() {
       if (!events.length) return EMPTY
       const out = events

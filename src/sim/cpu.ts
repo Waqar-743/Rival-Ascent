@@ -27,7 +27,17 @@ export function brain(level: Difficulty, random: () => number) {
     last = '',
     repeat = 0,
     retreat = 0
-  return (f: Fighter, b: Fighter, t: number) => {
+  function save(opponent: Fighter) {
+    // Only equality with the opponent's current attack affects future thoughts.
+    return { i, think, ready, orbit, release, seen: !!seen && seen === opponent.attack, last, repeat, retreat }
+  }
+  function restore(saved: ReturnType<typeof save>, opponent: Fighter) {
+    Object.assign(i, saved.i)
+    ;({ think, ready, orbit, release, last, repeat, retreat } = saved)
+    seen = saved.seen ? opponent.attack : null
+  }
+  return Object.assign(decide, { save, restore })
+  function decide(f: Fighter, b: Fighter, t: number) {
     i.punch = i.low = i.special = i.kickReleased = i.dodge = i.jump = false
     if (i.kickHeld) {
       if (t >= release || f.mode !== 'free') {
