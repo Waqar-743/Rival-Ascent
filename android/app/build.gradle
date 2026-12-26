@@ -2,6 +2,10 @@ plugins {
     id 'com.android.application'
 }
 
+dependencies {
+    implementation 'androidx.webkit:webkit:1.15.0'
+}
+
 // One version for the web page and the app: package.json holds it.
 def web = new groovy.json.JsonSlurper().parse(file('../../package.json'))
 def (major, minor, patch) = web.version.tokenize('.')*.toInteger()
@@ -20,6 +24,7 @@ android {
     defaultConfig {
         applicationId = 'com.rivalascent.game'
         minSdk = 26
+        // Before targeting Android 17 (37), declare and request ACCESS_LOCAL_NETWORK at runtime.
         targetSdk = 36
         versionCode = major * 10000 + minor * 100 + patch
         versionName = web.version
@@ -42,7 +47,7 @@ android {
         release {
             minifyEnabled = true
             shrinkResources = true
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             // Without a key of your own the app still builds, signed for testing only.
             signingConfig = store ? signingConfigs.release : signingConfigs.debug
         }
@@ -63,7 +68,6 @@ android {
     // Leftovers of the build tools that the app never reads.
     packaging { resources { excludes += ['kotlin/**', 'META-INF/**', 'DebugProbesKt.bin'] } }
 
-    // The game has no libraries to report.
     dependenciesInfo { includeInApk = false }
 
     lint { checkReleaseBuilds = false }

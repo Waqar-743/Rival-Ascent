@@ -30,7 +30,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.Locale;
-import java.util.Map;
+import java.util.HashMap;
 
 /** Shows the game (assets/www) in full screen. Nothing is loaded from the internet. */
 public final class MainActivity extends Activity {
@@ -39,6 +39,7 @@ public final class MainActivity extends Activity {
     private static final int OLDEST_WEBVIEW = 105;
 
     private WebView web;
+    private PhoneLink phones;
     private long lastBack = -10_000;
 
     @Override
@@ -77,11 +78,13 @@ public final class MainActivity extends Activity {
         set.setSupportZoom(false);
         set.setAllowFileAccess(false);
         set.setAllowContentAccess(false);
+        set.setBlockNetworkLoads(true);
         set.setGeolocationEnabled(false);
         set.setUserAgentString(set.getUserAgentString() + " RivalAscentApp/" + BuildConfig.VERSION_NAME);
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
 
         web.setWebViewClient(new Files());
+        phones = new PhoneLink(web, "https://" + HOST);
         setContentView(web, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         fullScreen();
         web.requestFocus();
@@ -92,13 +95,21 @@ public final class MainActivity extends Activity {
     /** Answers every request of the page from the files in the app. */
     private final class Files extends WebViewClient {
         @Override
+        public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+            if (view == web) phones.leave();
+        }
+
+        @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
             Uri url = request.getUrl();
             String path = url.getPath();
-            if (HOST.equals(url.getHost()) && path != null) {
+            if (local(url) && path != null) {
                 try {
+                    HashMap<String, String> headers = new HashMap<>();
+                    headers.put("Cache-Control", "no-store");
+                    headers.put("X-Content-Type-Options", "nosniff");
                     return new WebResourceResponse(type(path), null, 200, "OK",
-                            Map.of("Cache-Control", "no-store", "X-Content-Type-Options", "nosniff"),
+                            headers,
                             getAssets().open("www" + path));
                 } catch (IOException missing) {
                     // answered below
@@ -109,13 +120,19 @@ public final class MainActivity extends Activity {
 
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-            return !HOST.equals(request.getUrl().getHost());
+            return !local(request.getUrl());
+        }
+
+        private boolean local(Uri url) {
+            return "https".equals(url.getScheme()) && HOST.equals(url.getAuthority());
         }
 
         /** Android took the memory of the page while the game was in the background: start it again. */
         @Override
         public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
             if (view == web) {
+                phones.destroy();
+                phones = null;
                 web = null;
                 ((ViewGroup) view.getParent()).removeView(view);
                 view.destroy();
@@ -188,6 +205,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         if (web != null) {
+            phones.pause(true);
             web.evaluateJavascript("window.rivalPause && rivalPause()", null);
             web.onPause();
         }
@@ -197,12 +215,23 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (web != null) web.onResume();
+        if (web != null) {
+            web.onResume();
+            phones.pause(false);
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        // Ordinary backgrounding keeps the native heartbeat for at most 15 seconds.
+        if (phones != null && isFinishing()) phones.leave();
+        super.onStop();
     }
 
     @Override
     protected void onDestroy() {
         if (web != null) {
+            phones.destroy();
             ((ViewGroup) web.getParent()).removeView(web);
             web.destroy();
             web = null;

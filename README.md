@@ -121,7 +121,17 @@ Every change to the game on `main` is tested, built and published at
 
 ### Android app
 
-[android/](android) is a small app around the web game. All files are inside it, and it has no internet permission.
+[android/](android) bundles the entire game. The WebView only loads files from the app.
+Android requires the `INTERNET` permission even for local UDP sockets. No server or mobile data is needed.
+
+**Two phones** is available only in the Android app. Install the same version on both phones.
+Turn on one phone’s Wi-Fi hotspot, connect the other phone to it and stay connected even if
+Android reports no internet. Choose **Host** on the sharing phone and **Join** on the other.
+If the automatic search fails, enter the address shown on the host. Each player picks a fighter,
+the host picks the arena and both press **Ready**. This build stops at the connected lobby.
+
+Run `gradlew :app:peerTest` in the Android folder for the local UDP loopback test.
+
 Building it needs Java 17 or newer and the Android SDK:
 
 ```sh
