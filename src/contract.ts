@@ -339,6 +339,14 @@ export interface Settings {
   /** Own places of the on-screen buttons, see ui/layout.ts. */
   layouts?: Record<string, Record<string, [number, number, number]>>
 }
+export interface FightChoice {
+  mode: 'ladder' | 'single' | 'versus' | 'training'
+  player: FighterId
+  rival: FighterId
+  arena: ArenaId
+  difficulty: Difficulty
+  rivals?: FighterId[]
+}
 export interface UIHost {
   settings: Settings
   input: InputSource
@@ -350,7 +358,7 @@ export interface UIHost {
   /** The highlighted fighter/arena changed so the lead can swap the 3D scene behind the UI. */
   previewFighter(id: FighterId): void
   previewArena(id: ArenaId): void
-  start(cfg: { mode: 'ladder' | 'single' | 'versus' | 'training'; player: FighterId; rival: FighterId; arena: ArenaId; difficulty: Difficulty }): void
+  start(cfg: FightChoice): void
   pause(on: boolean): void
   rematch(): void
   next(): void
@@ -361,7 +369,7 @@ export interface UIHost {
 export type Screen = 'loading' | 'title' | 'menu' | 'fighter' | 'rival' | 'arena' | 'ladder' | 'film' | 'match' | 'result'
 export interface ResultInfo {
   won: boolean; player: FighterId; rival: FighterId; score: [number, number]
-  mode: 'ladder' | 'single' | 'versus' | 'training'
+  mode: FightChoice['mode']
   ladder: { index: number; rivals: FighterId[]; cleared: boolean } | null
   stats: { damage: number; bestCombo: number; stars: number; parries: number; seconds: number }
 }

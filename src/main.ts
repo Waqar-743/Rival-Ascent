@@ -1,6 +1,7 @@
 /** Wires the modules together: boot, menus, match flow, the frame loop. */
-import { STEP, type ArenaId, type ArenaView, type Difficulty, type Director, type FighterId, type FighterState, type FighterView, type GameEvent, type Match, type MatchConfig, type ResultInfo, type Settings } from './contract'
-import { ARENA_ORDER, ladderRivals, FIGHTERS } from './data'
+import { STEP, type ArenaId, type ArenaView, type FightChoice, type Director, type FighterId, type FighterState, type FighterView, type GameEvent, type Match, type MatchConfig, type ResultInfo, type Settings } from './contract'
+import { FIGHTERS } from './data'
+import { createLadder, ladderFight, ladderResult, type Ladder } from './ladder'
 import { createStage } from './render'
 import { loadArena } from './arena'
 import { loadFighter } from './fighters'
@@ -14,7 +15,6 @@ import { recordDecision } from './record'
 import { cleanLayouts } from './ui/layout'
 
 type Flow = 'boot' | 'title' | 'menu' | 'loading' | 'walkout' | 'match' | 'ko' | 'replay' | 'victory' | 'result'
-type Start = { mode: 'ladder' | 'single' | 'versus' | 'training'; player: FighterId; rival: FighterId; arena: ArenaId; difficulty: Difficulty }
 
 const SAVE = 'rival-ascent:settings'
 const settings: Settings = {
@@ -46,8 +46,8 @@ let arena: ArenaView | null = null
 let views: FighterView[] = []
 let match: Match | null = null
 let config: MatchConfig | null = null
-let current: Start | null = null
-let ladder: { index: number; rivals: FighterId[]; arena: number } | null = null
+let current: FightChoice | null = null
+let ladder: Ladder | null = null
 let stats = freshStats()
 let accumulator = 0
 let excitement = 0
@@ -111,21 +111,18 @@ const ui = createUI(document.getElementById('ui')!, {
       if (views[0]) (director.startArena ?? director.startTitle).call(director, views[0], arena!)
     })
   },
-  start(cfg) {
-    ladder = cfg.mode === 'ladder' ? { index: 0, rivals: ladderRivals(cfg.player), arena: ARENA_ORDER.indexOf(cfg.arena) } : null
-    begin(cfg)
-  },
+  start: begin,
   pause(on) {
     if (flow !== 'match') return
     paused = on
     input.clear()
     if (on && match) for (const side of [0, 1] as const) audio.event({ type: 'chargeCancel', side }, match.state)
   },
-  rematch() { if (current) begin(current) },
+  rematch() { if (current) beginFight(current) },
   next() {
     if (!ladder || !current) return
     ladder.index++
-    begin(current)
+    beginFight(current)
   },
   quit() { toMenu() },
   skip() { if (flow !== 'replay') director.skip(); else if (!cut) endReplay() },
@@ -168,13 +165,16 @@ function toMenu() {
 }
 
 /* ───────── match flow ───────── */
-function begin(cfg: Start) {
+function begin(cfg: FightChoice) {
+  ladder = cfg.mode === 'ladder' ? createLadder(cfg) : null
+  beginFight(cfg)
+}
+function beginFight(cfg: FightChoice) {
   current = cfg
-  const rival = ladder ? ladder.rivals[ladder.index] : cfg.rival
-  const place = ladder ? ARENA_ORDER[(ladder.arena + ladder.index) % ARENA_ORDER.length] : cfg.arena
+  const { rival, arena: place, difficulty } = ladder ? ladderFight(ladder, cfg.difficulty) : cfg
   config = {
     fighters: [cfg.player, rival], arena: place,
-    difficulty: ladder ? (Math.min(4, cfg.difficulty + (ladder.index === 3 ? 1 : 0)) as Difficulty) : cfg.difficulty,
+    difficulty,
     target: 2, roundSeconds: 60,
     mode: cfg.mode === 'versus' ? 'versus' : cfg.mode === 'training' ? 'training' : 'cpu',
     seed: (Date.now() ^ (Math.random() * 1e9)) >>> 0,
@@ -260,7 +260,7 @@ function showResult() {
   audio.announce(won ? 'victory' : 'defeat')
   const info: ResultInfo = {
     won, player: config!.fighters[0], rival: config!.fighters[1], score: [...m.wins], mode: current!.mode,
-    ladder: ladder ? { index: ladder.index, rivals: ladder.rivals, cleared: won && ladder.index === ladder.rivals.length - 1 } : null,
+    ladder: ladder ? ladderResult(ladder, won) : null,
     stats: { ...stats },
   }
   ui.film(null, 'victory')

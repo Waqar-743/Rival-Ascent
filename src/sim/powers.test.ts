@@ -149,7 +149,7 @@ test('the open hand turns a punch aside, but not a sweep',()=>{
   low.run(100)
   assert.ok(low.a.hp<100)
 })
-test('every ladder is four different opponents and the cast rotates through every rung',()=>{
+test('the default ladder has four different opponents and the cast rotates through every rung',()=>{
   for(const id of FIGHTER_ORDER) assert.equal(new Set([id,...ladderRivals(id)]).size,5)
   for(let i=0;i<4;i++) assert.equal(new Set(FIGHTER_ORDER.map(id=>ladderRivals(id)[i])).size,12)
 })

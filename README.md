@@ -49,6 +49,15 @@ Or get the files from the [newest release](https://github.com/Waqar-743/Rival-As
 
 ![All twelve fighters and all nine arenas](docs/arenas.jpg)
 
+## Ladder
+
+Choose your fighter, then build a ladder of 1 to 12 opponents. Start with the usual four or pick each place in order.
+Each fighter can appear once, including your own fighter in a different outfit. Pick a numbered fighter to swap places.
+**Fill for me** fills empty places and keeps your picks. The game remembers the order when you start.
+
+Choose the first arena and difficulty. The last fight is one level harder, up to Nightmare, unless you chose just one opponent.
+Beat the last opponent to become Champion.
+
 ## Leaderboard
 
 Every ladder and single fight counts as soon as the final round ends. You can skip the replay or close the game during it.

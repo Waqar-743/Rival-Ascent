@@ -1,0 +1,123 @@
+/* Numbered fight cards are shared by the builder, the roster and the results. */
+.ra :is(.ladder,.opponent,.result:has(.route)) article {
+  width:min(54vw,92vh);
+  gap:.5em;
+}
+.ra :is(.ladder,.opponent) .back {
+  position:absolute;
+  top:max(2vh,env(safe-area-inset-top));
+  right:9%;
+}
+.ra .order {
+  display:flex;
+  align-items:center;
+  gap:.5em;
+}
+.order strong { text-transform:uppercase; letter-spacing:.04em }
+.ra .order button {
+  background:var(--ink);
+  color:var(--lime);
+  justify-content:center;
+  font:400 1.45em/1 Anton,sans-serif;
+  width:1.65em;
+  height:1.65em;
+  padding:0;
+  transform:skew(-5deg);
+}
+.order output { font:400 1.5em/1 Anton,sans-serif; width:1.2em; text-align:center }
+.ra .order [data-id=fill] {
+  margin-left:auto;
+  width:auto;
+  height:2.4em;
+  padding:0 .9em;
+  text-transform:uppercase;
+  font-size:1em;
+  clip-path:var(--brush);
+}
+.ra .order button:focus-visible { box-shadow:0 0 0 2px var(--ink) }
+.ra .order button:is(:hover,:focus):enabled {
+  color:var(--ink);
+  background:var(--lime);
+}
+.ra .ladder button:disabled {
+  background:#16182024;
+  color:#1618209c;
+  cursor:default;
+}
+.ra .lineup {
+  display:grid;
+  grid-template-columns:repeat(6,minmax(0,1fr));
+  gap:.32em;
+  transform:skew(-3deg);
+}
+.ra .lineup:not(:has(:nth-child(5))) { grid-template-columns:repeat(4,minmax(0,1fr)) }
+.ra .lineup > * {
+  display:block;
+  width:100%;
+  min-width:0;
+  position:relative;
+  padding:.16em;
+  background:var(--ink);
+  color:white;
+  text-align:center;
+  text-transform:uppercase;
+  font:400 .92em/1.18 Anton,sans-serif;
+}
+.ra .lineup i {
+  display:grid;
+  place-items:center;
+  aspect-ratio:1;
+  margin:0;
+  font-style:normal;
+}
+.lineup span { display:block; padding:.12em 0 }
+.lineup b {
+  position:absolute;
+  left:0;
+  top:0;
+  min-width:1.42em;
+  padding:.12em;
+  background:var(--ink);
+  color:var(--lime);
+  font-weight:400;
+}
+.ra .lineup .empty {
+  background:#16182010;
+  color:var(--ink);
+  outline:1px dashed #16182080;
+  outline-offset:-2px;
+}
+.ra .lineup .empty i { font-size:1.7em }
+.ra .lineup :is(button:hover,button:focus,.now,.current) {
+  background:var(--lime);
+  color:var(--ink);
+  box-shadow:0 0 0 2px var(--ink);
+}
+.ra .lineup button:focus { outline:2px solid #b43520; outline-offset:2px }
+.route .done { opacity:.65; filter:grayscale(1) }
+.route strong { position:absolute; inset:22% 0 auto; font-size:2em; text-shadow:0 1px 4px black }
+.ra .result:has(.route) article {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  align-content:safe center;
+}
+.ra .result:has(.route) article > :not(.item) { grid-column:1/-1 }
+.ra .result:has(.route) small { justify-self:start }
+.ra .result:has(.route) .item { justify-content:center; font-size:1.2em; padding-inline:.1em }
+.ra .result:has(.route) .summary { grid-template-columns:1fr 1fr; column-gap:1.1em }
+@media (max-height:590px) and (orientation:landscape) {
+  .ra :is(.ladder,.opponent,.result:has(.route)) article { width:min(64vw,112vh); gap:.29em }
+  .ra :is(.ladder,.opponent,.result:has(.route)) h1 { font-size:1.8em }
+  .ra .ladder .row { padding-block:.32em }
+  .ra .ladder p { margin:0 }
+  .ra .lineup span { position:absolute; inset:auto .16em .16em; background:#161820de; color:white }
+  .ra .lineup :is(button:focus,button:hover,.now,.current) span { background:var(--lime); color:var(--ink) }
+  .ra .lineup .empty span { background:none; color:inherit }
+  .ra .result:has(.route) .item { font-size:1.14em }
+}
+@media (orientation:portrait) {
+  .ra :is(.ladder,.opponent,.result:has(.route)) article { width:100%; gap:.46em }
+  .ra .lineup > * { font-size:.81em }
+  .ra .result:has(.route) .summary { font-size:.88em }
+  .ra .result:has(.route) .item { font-size:1.03em }
+}

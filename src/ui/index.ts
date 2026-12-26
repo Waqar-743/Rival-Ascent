@@ -7,14 +7,17 @@ import { face, icon, logo, sprite } from './art'
 import { makeHud } from './match'
 import { makeBench, mirrorLayouts } from './bench'
 import { countsForBoard, forget, ranking, scores } from '../record'
+import { fillRivals, placeRival, validRivals, type Slots } from '../ladder'
+import { buildOrder, opponentGrid, progressMap } from './ladder'
 import { inApp, touchScreen } from '../device'
 import './ui.css'
 import places from './places.webp?url'
 import './places.css'
 import './thumbs.css'
 import './board.css'
+import './ladder.css'
 
-type Page = Screen | 'settings' | 'controls' | 'moves' | 'pause' | 'board' | 'layout'
+type Page = Screen | 'settings' | 'controls' | 'moves' | 'pause' | 'board' | 'layout' | 'opponent'
 type Choice = Parameters<UIHost['start']>[0]
 const modes = ['ladder', 'single', 'versus', 'training'] as const
 const DEVELOPER = 'Waqar Ahmed'
@@ -90,7 +93,9 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
       Number.isInteger(v.difficulty) &&
       DIFFICULTIES[v.difficulty]
     ) {
-      Object.assign(choice, v)
+      const { player, rival, mode, arena, difficulty, rivals } = v
+      Object.assign(choice, { player, rival, mode, arena, difficulty })
+      if (validRivals(rivals)) choice.rivals = rivals
       lastMode = choice.mode
     }
   } catch {}
@@ -114,9 +119,11 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
   let pair: [FighterId, FighterId] = [choice.player, choice.rival]
   let hud: ReturnType<typeof makeHud> | undefined
   let bench: ReturnType<typeof makeBench> | undefined
+  let slots: Slots = []
+  let editing = 0
   let sure = false // the leaderboard asks once before it forgets
   const selected = () => (page === 'rival' ? choice.rival : choice.player)
-  const buttons = () => Array.from(main.querySelectorAll<HTMLButtonElement>('button[data-id]'))
+  const buttons = () => Array.from(main.querySelectorAll<HTMLButtonElement>('button[data-id]:enabled'))
   function focus(id: string, still = false) {
     const all = buttons()
     const b = all.find((x) => x.dataset.id === id) ?? all[0]
@@ -154,11 +161,8 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
    )
    .join('')}</div>
  ${moves(id, second && choice.mode === 'versus')}<p class="tactic">${f.tagline}</p></section>` +
-      button('go', second ? 'Choose arena' : choice.mode === 'ladder' ? 'View ladder' : 'Confirm fighter', 'action')
+      button('go', second ? 'Choose arena' : choice.mode === 'ladder' ? 'Build ladder' : 'Confirm fighter', 'action')
     )
-  }
-  function map(ids: FighterId[], n: number) {
-    return `<div class="route">${ids.map((x, i) => `<div class="${i < n ? 'done' : i === n ? 'now' : ''}">${face(x)}${i < n ? 'Won' : FIGHTERS[x].name}</div>`).join('')}</div>`
   }
   const share = (won: number, lost: number) => (won + lost ? Math.round((won * 100) / (won + lost)) : 0)
   function board() {
@@ -198,30 +202,26 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
       case 'fighter':
       case 'rival':
         return pick()
-      case 'arena':
-      case 'ladder': {
-        const ladder = page === 'ladder'
+      case 'opponent':
+        return head('Choose opponent', 'Fight ' + (editing + 1) + ' of ' + slots.length) + opponentGrid(slots, editing)
+      case 'ladder':
         return (
-          head(
-            ladder ? 'The ladder' : 'Choose arena',
-            labels[modes.indexOf(choice.mode)] + ' / 0' + (ladder ? 2 : 3),
-          ) +
-          (ladder
-            ? map(
-                ladderRivals(choice.player),
-                0,
-              ) + '<p>Win four fights. The final rival fights one difficulty higher, up to Nightmare.</p>' +
-                row('openingArena', 'First arena', ARENAS[choice.arena].name)
-            : '<div class="places">' + ARENA_ORDER.map((x, i) =>
-                button(x, `<span style="--pos:${(i % 3) * 50}% ${Math.floor(i / 3) * 50}%;--accent:${ARENAS[x].accent}"></span>${ARENAS[x].name}`,
-                  x === choice.arena ? 'chosen' : ''),
-              ).join('') + `</div><p>${ARENAS[choice.arena].blurb}</p>`) +
-          (ladder || choice.mode === 'single'
-            ? row('difficulty', 'Difficulty', DIFFICULTIES[choice.difficulty])
-            : '') +
+          head('Build your ladder', 'Ladder / 02') +
+          buildOrder(slots, choice.difficulty) +
+          row('openingArena', 'First arena', ARENAS[choice.arena].name) +
+          row('difficulty', 'Difficulty', DIFFICULTIES[choice.difficulty]) +
+          (validRivals(slots) ? button('go', 'Fight', 'action') : '<button class="action" data-id="go" disabled>Fight</button>')
+        )
+      case 'arena':
+        return (
+          head('Choose arena', labels[modes.indexOf(choice.mode)] + ' / 03') +
+          '<div class="places">' + ARENA_ORDER.map((x, i) =>
+            button(x, `<span style="--pos:${(i % 3) * 50}% ${Math.floor(i / 3) * 50}%;--accent:${ARENAS[x].accent}"></span>${ARENAS[x].name}`,
+              x === choice.arena ? 'chosen' : ''),
+          ).join('') + `</div><p>${ARENAS[choice.arena].blurb}</p>` +
+          (choice.mode === 'single' ? row('difficulty', 'Difficulty', DIFFICULTIES[choice.difficulty]) : '') +
           button('go', 'Fight', 'action')
         )
-      }
       case 'pause':
         return (
           head('Paused', FIGHTERS[pair[0]].name + ' / ' + FIGHTERS[pair[1]].name) +
@@ -285,7 +285,7 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
                   : 'Defeat',
             FIGHTERS[player].name + '   ' + score.join(' – ') + '   ' + FIGHTERS[rival].name,
           ) +
-          (ladder ? map(ladder.rivals, ladder.index + Number(won)) : '') +
+          (ladder ? progressMap(ladder.rivals, ladder.index + Number(won)) : '') +
           `<div class="summary">${[stats.damage, stats.bestCombo, stats.stars, stats.parries, stats.seconds].map((v, i) => `<div>${['Damage', 'Best combo', 'Star strikes', 'Parries', 'Time'][i]}<b>${Math.round(v)}${i === 4 ? 's' : ''}</b></div>`).join('')}${counts ? `<div class="mine">${FIGHTERS[player].name} so far<b>${mine.won} won, ${mine.lost} lost</b></div>` : ''}</div>` +
           (won && ladder && !ladder.cleared ? button('next', 'Next fight', 'action') : '') +
           button('restart', 'Rematch', 'item') +
@@ -367,7 +367,10 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
     sub.textContent = ''
     if (next === 'match') pair = [choice.player, choice.rival]
     if (next === 'fighter' || next === 'rival') host.previewFighter(selected())
-    if (next === 'ladder') host.previewArena(choice.arena)
+    if (next === 'ladder') {
+      if (!slots.length) slots = choice.rivals?.slice() ?? ladderRivals(choice.player)
+      host.previewArena(choice.arena)
+    }
     if (next === 'arena') {
       thumbnails ??= loadObjectURL(places, 'image/webp')
         .then((url) => root.style.setProperty('--places', `url("${url}")`))
@@ -460,7 +463,38 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
     if (page === 'menu') {
       choice.mode = id as Choice['mode']
       lastMode = choice.mode
+      slots = []
       return show('fighter')
+    }
+    if (page === 'opponent') {
+      placeRival(slots, editing, id as FighterId)
+      page = 'ladder'
+      draw('slot' + editing)
+      return
+    }
+    if (page === 'ladder') {
+      if (id.startsWith('slot')) {
+        editing = Number(id.slice(4))
+        focusId = id
+        page = 'opponent'
+        draw(slots[editing] ?? FIGHTER_ORDER.find(x => !slots.includes(x)))
+        return
+      }
+      if (id === 'less' || id === 'more') {
+        if (id === 'less' && slots.length > 1) slots.pop()
+        if (id === 'more' && slots.length < FIGHTER_ORDER.length) slots.push(null)
+        draw(slots.length === 1 ? 'more' : slots.length === FIGHTER_ORDER.length ? 'less' : id)
+        return
+      }
+      if (id === 'fill') {
+        slots = fillRivals(slots)
+        draw('go')
+        return
+      }
+      if (id === 'go') {
+        if (!validRivals(slots)) return
+        choice.rivals = slots.slice()
+      }
     }
     if (page === 'ladder' && id === 'openingArena') {
       choice.arena = ARENA_ORDER[wrap(ARENA_ORDER.indexOf(choice.arena) + d, ARENA_ORDER.length)]
@@ -475,6 +509,7 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
     }
     if (page === 'fighter' || page === 'rival') {
       if (id !== 'go' && id !== selected()) {
+        if (page === 'fighter') slots = []
         choice[page === 'fighter' ? 'player' : 'rival'] = id as FighterId
         host.previewFighter(selected())
         draw(id)
@@ -499,7 +534,7 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
   root.onclick = (e) => {
     const b = (e.target as Element).closest('button')
     if (page === 'title') act('enter')
-    else if (b?.dataset.id)
+    else if (b?.dataset.id && !b.disabled)
       act(
         b.dataset.id,
         b.classList.contains('row') &&
@@ -552,6 +587,13 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
       const next = FIGHTER_ORDER[FIGHTER_ORDER.indexOf(id as FighterId) + 3 * d]
       if (next) act(next)
       else focus(d > 0 ? 'go' : 'back')
+      return true
+    }
+    if (all[i]?.closest('.lineup') && (key === 'ArrowUp' || key === 'ArrowDown')) {
+      const grid = all.filter(b => b.closest('.lineup'))
+      const n = grid.indexOf(all[i]) + 6 * d
+      const adjacent = d < 0 ? all[all.indexOf(grid[0]) - 1] : all[all.indexOf(grid.at(-1)!) + 1]
+      focus((grid[n] ?? adjacent)?.dataset.id ?? 'back')
       return true
     }
     if (h && all[i]?.classList.contains('row') && id !== 'full') act(id, d)

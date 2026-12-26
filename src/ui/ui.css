@@ -243,13 +243,11 @@
   margin: 0.2em 0;
   line-height: 1.32;
 }
-.ra .faces,
-.route {
+.ra .faces {
   display: flex;
   gap: 0.32em;
 }
-.ra .faces button,
-.route > div {
+.ra .faces button {
   display: block;
   width: 0;
   flex: 1;
@@ -261,8 +259,7 @@
   color: white;
   transform: skew(-4deg);
 }
-.ra .faces button:is(.selected, :hover),
-.route .now {
+.ra .faces button:is(.selected, :hover) {
   background: var(--lime);
   color: var(--ink);
   box-shadow: 0 0 0 2px var(--ink);
@@ -275,10 +272,6 @@
   aspect-ratio: 1;
   background: var(--atlas) 0 0/300% 200%;
   margin-bottom: 0.15em;
-}
-.route .done {
-  opacity: 0.65;
-  filter: grayscale(1);
 }
 .ra section,
 .ra .summary {
