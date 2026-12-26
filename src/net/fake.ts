@@ -3,6 +3,7 @@ import { createLink, type Bridge } from './link'
 /** Two tabs or two Link instances in a test. No socket, server or Android APIs. */
 export function fakeLink(room = 'rival-ascent-dev') {
   let channel: BroadcastChannel | undefined, timer: ReturnType<typeof setTimeout> | undefined
+  let heartbeat: ReturnType<typeof setInterval> | undefined, seen = 0
   let me = '', peer = '', hosting = false
   const emit = (data: string) => bridge.onmessage?.({ data })
   const send = (message: string) => channel?.postMessage({ from: me, to: peer, message })
@@ -14,6 +15,7 @@ export function fakeLink(room = 'rival-ascent-dev') {
         channel?.close()
         channel = undefined
         clearTimeout(timer)
+        clearInterval(heartbeat)
         peer = ''
       } else if (command === 'H' || command.startsWith('J')) {
         me = Math.random().toString(36)
@@ -32,9 +34,19 @@ export function fakeLink(room = 'rival-ascent-dev') {
             peer = from
             clearTimeout(timer)
           } else {
-            if (peer && to === me) emit(message)
+            if (peer && to === me) {
+              seen = Date.now()
+              if (message !== 'ping') emit(message)
+            }
             return
           }
+          // A tab can disappear without firing pagehide. Mirror the native
+          // timeout, including while there are no inputs (lobby and films).
+          seen = Date.now()
+          heartbeat = setInterval(() => {
+            if (Date.now() - seen >= 15000) emit('Llost')
+            else send('ping')
+          }, 1000)
           emit('C')
           emit('R14')
         }
