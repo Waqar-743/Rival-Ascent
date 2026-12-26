@@ -6,6 +6,7 @@ import { FIGHTERS } from '../data'
 import { loadBytes } from '../assets'
 import { dress } from './surface'
 import { unfold } from './skin'
+import { Footwork } from './footwork'
 import { Limb } from './limb'
 import { Strip, type StripData } from './strip'
 import { clamp, ease, mix, point, pulse, floorProbe } from './rig'
@@ -92,9 +93,6 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     s,
     leg: chain('Thigh', 'Shin', 'Foot', s),
     arm: chain('Arm', 'Fore', 'Fist', s),
-    lock: new T.Vector3(),
-    planted: false,
-    pitch: 0,
   }))
   const strips = (body.strips ?? []).map((s) => new Strip(s, byName, [-1, 1].map((n) => [byName['Thigh' + n], byName['Shin' + n]] as [T.Bone, T.Bone])))
   const floor = floorProbe(mesh)
@@ -109,16 +107,12 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
   let last: string | number = '',
     age = 0,
     clock = 0,
-    phase = 0,
-    move = 0,
-    run = 0,
     land = 0,
     air = false
   let priorSpeed = 0,
     lean = 0,
     sway = 0,
     shock = 0
-  const entranceStride = dusk ? 1.47 : pollen ? 1.24 : brass ? 1.12 : rime ? 1.35 : big ? 1.48 : wave ? 1.39 : nova ? 1.25 : crane ? 1.15 : 1.32
   function capture(out = new Float32Array(from.length)) {
     for (let i = 0; i < nodes.length; i++) {
       nodes[i].position.toArray(out, i * 7)
@@ -137,12 +131,18 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     }
     root.updateMatrixWorld(true)
   }
+  const stanceBlend = .124
+  let switchingGuard = false
   function begin(key: string | number, clip: number | string, u: number, dt: number) {
     if (last !== key) {
       age = last === '' ? 1 : /^(stun|down)/.test(String(key)) ? 0.026 : 0
       capture(from)
+      switchingGuard = (last === 'free' || last === 'guard') && (key === 'free' || key === 'guard')
       last = key
-      sides[0].planted = sides[1].planted = false
+      if (key !== 'free' && key !== 'guard' && key !== 'load') {
+        steps.active = false
+        compressionDrop = 0
+      }
     }
     clock += dt
     age += dt
@@ -173,9 +173,11 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
         nodes[i].quaternion.slerp(q.fromArray(from, i * 7 + 3), w)
       }
     top.updateMatrixWorld(true)
-    for (const { leg, arm } of sides) {
-      leg.settle()
-      arm.settle(rest)
+    if (w > 0 && switchingGuard) solveSteps(dt)
+    const footwork = (last === 'free' || last === 'guard' || last === 'walkout') && (w === 0 || switchingGuard)
+    for (let i = 0; i < 2; i++) {
+      sides[i].leg.settle(0, footwork && steps.feet[i].lift === 0)
+      sides[i].arm.settle(rest)
     }
     const low = floor() + Math.max(0, root.position.y)
     if (low < 0) hip.position.y -= low
@@ -194,104 +196,83 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     arm.pole.set(s * spread, -1, -0.48)
     arm.solve(k)
   }
-  function gait(dt: number, speed: number, dx: number, dz: number, walkout: boolean, guard: boolean) {
-    const weight = walkout ? 1 : move,
-      sprint = walkout ? 0 : run
-    const duty = 0.53 - 0.17 * sprint,
-      stride = walkout ? entranceStride : mix(brass ? 1.12 : 1.28, brass ? 1.65 : big ? 1.95 : 2.15, sprint)
-    const stepLength = stride * duty
-    phase = (phase + (speed * dt) / stride) % 1
-    const bob = cos(phase * tau * 2)
-    const shift = sin((phase - 0.02) * tau)
-    const strideWidth = dusk ? 0.119 : pollen ? 0.189 : brass ? 0.213 : rime ? 0.1 : big ? 0.255 : wave ? 0.158 : 0.135
-    const rise = walkout ? (big ? 0.041 : nova ? 0.016 : 0.024) : 0.026 + 0.032 * sprint
-    const base = dusk || ninja ? 0.947 : brass ? 0.78 : big ? 0.939 : wave ? 0.94 : boxer || dragon ? 0.919 : 0.896
-    hip.position.y =
-      mix(
-        hip.position.y,
-        tall(base) - rise * cos(2 * tau * (phase + 0.09 * sprint)) - (big ? 0 : 0.033) * sprint,
-        weight,
-      ) -
-      land * 0.145
-    hip.position.x += weight * shift * (walkout ? (wave ? 0.069 : nova ? 0.025 : 0.046) : 0.028)
-    hip.rotateY(weight * (walkout ? 0.145 : 0.095) * cos(phase * tau) * dz)
-    hip.rotateZ(-shift * weight * 0.044)
-    spine.rotateY(-weight * cos(phase * tau) * (0.21 + 0.1 * sprint) * dz)
-    spine.rotateX(weight * (walkout ? 0.045 : 0.12 + 0.26 * sprint) * dz + lean * 0.1 + land * 0.33)
-    spine.rotateZ(-dx * weight * 0.13)
-    chest.rotateZ(weight * 0.076 * shift)
-    head.rotateX(-0.15 * sprint * weight - land * 0.18)
-    if (big) {
-      spine.rotateX(0.25 * sprint)
-      head.rotateX(-0.24 * sprint)
-      hip.rotateY(0.085 * sprint * cos(tau * phase))
-    }
+  const steps = new Footwork(id, width, depth)
+  function gait(dt: number, speed: number, dx: number, dz: number, walkout: boolean, guard: boolean, sprinting = false) {
+    const quiet = !!root.userData.reducedMotion
+    if (walkout) steps.entrance(clock)
+    else steps.update(dt, root.position.x, root.position.z, root.rotation.y, speed, dx, dz, sprinting, guard, quiet)
+    const { style, transfer, twist, bounce } = steps
+    const weight = walkout ? 1 : steps.weight,
+      sprint = walkout ? 0 : steps.run
+    const strength = quiet ? .53 : 1
+    const shift = -transfer * strength
+    const bob = -bounce * strength
     const gesture = walkout ? pulse(clock, 0.18, 0.68, 1.09, 1.62) : 0
+    const beat = clock * style.beat * tau
+    const idle = (1 - weight) * strength
+    const breath = sin(beat * .34)
+    const rock = sin(beat * .5)
+    const compression = guard ? .64 : 1
+    const forward = walkout ? 1 : steps.forward, side = walkout ? 0 : steps.side
+    const drive = walkout ? 0 : lean * .053 * strength
+    // Set the body height from each rig's leg measurements. Keep enough
+    // knee flexion for the low passing pose and room to extend at contact.
+    const leg = sides[0].leg
+    const high = leg.a + leg.b + sole - leg.upper.position.y
+    const sink = ninja ? .194 : pollen ? .154 : brass ? .136 : big ? .124 : boxer || dragon ? .108 : agent || crane ? .063 : .087
+    const height = high - sink - (guard ? .048 : 0) - .018 * sprint
+    hip.position.y = mix(hip.position.y, height - bob * compression * (style.bob + .007 * sprint), weight)
+      + idle * (.009 * breath - style.bob * .36 * cos(beat)) - land * .145
+    hip.position.x = hip.position.x * (1 - weight) - shift * style.sway * compression + idle * style.sway * .47 * rock + side * (.052 + drive)
+    hip.position.z = hip.position.z * (1 - weight) + forward * (.036 + drive) + idle * .029 * rock
+    const wind = twist * (.146 + .073 * sprint) * weight * compression
+    hip.rotateY(wind - side * .17 + steps.turn * .1)
+    hip.rotateZ(.067 * shift + idle * .023 * rock)
+    const pitch = (style.lean + .196 * sprint) * forward + drive * 1.18 + land * .33
+    spine.rotateX(pitch + idle * .027 * breath)
+    spine.rotateY(-wind * 1.55 + side * .27 + idle * .055 * rock)
+    spine.rotateZ(-side * .18 - shift * style.sway * 1.58)
+    chest.rotateY(-twist * style.swing * .51 * weight * compression - idle * .068 * sin(beat * .5 - .53))
+    chest.rotateX(.029 * bob * weight + idle * .021 * sin(beat - .3))
+    head.rotateX(-.78 * pitch - idle * .032 * breath)
+    head.rotateY(wind * .98 - side * .09)
+    head.rotateZ(side * .086 + shift * .052)
+    if (!walkout && !guard) {
+      // Shoulder slip, ginga, a tucked chin, or an upright one-sided guard.
+      const roll = strength * (transfer * .75 + rock * (1 - weight))
+      if (boxer || dragon) {
+        chest.rotateZ(roll * .092)
+        head.rotateX(.049 + .032 * roll)
+      } else if (pollen || wave) {
+        chest.rotateZ(-roll * .154)
+        spine.rotateY(roll * .13)
+        head.rotateY(-roll * .13)
+      } else if (brass || big) {
+        spine.rotateZ(-roll * .098)
+        head.rotateZ(roll * .078)
+      } else if (crane || nova || rime) {
+        chest.rotateY(-.108 * weight * (1 - sprint))
+        head.rotateY(.108 * weight * (1 - sprint))
+      }
+    }
     if (walkout) {
-      hip.rotation.y = 0.12 * cos(phase * tau)
-      chest.rotation.set(
-        -0.058 + 0.023 * bob,
-        -(boxer ? 0.22 : 0.105) * cos(phase * tau),
-        shift * (boxer ? 0.118 : nova ? 0.02 : 0.06),
-      )
-      spine.rotation.set(
-        big ? 0.078 : -0.035,
-        -(wave ? 0.24 : nova ? 0.09 : 0.16) * cos(phase * tau),
-        shift * (wave ? 0.116 : 0.027),
-      )
+      hip.rotation.set(0, .155 * twist, shift * .051)
+      chest.rotation.set(-.05 + .028 * bob, -style.swing * twist, shift * style.sway)
+      spine.rotation.set(style.lean * .82 - .046, -.174 * twist, shift * style.sway * 1.25)
       head.rotation.set(
-        0.2 * (1 - ease(clock, 0.4, 1.62)) - 0.004 + 0.02 * bob,
-        0.12 * cos(phase * tau) + (nova ? 0.22 * gesture : 0),
-        -0.06 * shift,
+        .2 * (1 - ease(clock, .4, 1.62)) - style.lean * .5 + .025 * bob,
+        style.swing * .79 * twist + (nova ? .22 * gesture : 0),
+        -.09 * shift,
       )
     }
     top.updateMatrixWorld(true)
-    const c = 1 - 2 * root.quaternion.y ** 2,
-      sn = 2 * root.quaternion.y * root.quaternion.w
-    let drop = 0
+    if (!switchingGuard || age >= stanceBlend) solveSteps(dt)
     for (let i = 0; i < 2; i++) {
-      const side = sides[i],
-        { s, leg, lock } = side
-      const t = (phase + 0.5 * i) % 1,
-        on = t < duty,
-        f = clamp((t - duty) / (1 - duty))
-      const lift = sin(Math.PI * f)
-      const offset = stepLength * (on ? 0.5 - t / duty : ease(f) - 0.5)
-      const lateral = Math.min(0.75, abs(dx))
-      let x = mix(width * s, strideWidth * s + offset * dx, weight)
-      let z = mix(depth * s, offset * dz + 0.14 * lateral * s, weight)
-      if (on && weight > 0.1) {
-        if (!side.planted) {
-          lock.set(root.position.x + c * x + sn * z, 0, root.position.z - sn * x + c * z)
-          side.planted = true
-        }
-        const lx = lock.x - root.position.x,
-          lz = lock.z - root.position.z
-        const stick = weight * ease(t, duty, duty - 0.045)
-        x = mix(x, clamp(lx * c - lz * sn, x - 0.15, x + 0.15), stick)
-        z = mix(z, clamp(lx * sn + lz * c, z - 0.15, z + 0.15), stick)
-      } else side.planted = false
-      side.pitch = lift * (0.34 + 0.64 * sprint) * weight * (1 - f) * dz
-      const y = sole + weight * lift * ((walkout && big ? 0.175 : 0.116) + 0.219 * sprint)
-      leg.goal.set(x, y, z)
-      if (on) {
-        point(leg.upper, v)
-        const reach = Math.sqrt(Math.max(0, (leg.a + leg.b - 0.001) ** 2 - (x - v.x) ** 2 - (z - v.z) ** 2))
-        drop = Math.max(drop, v.y - y - reach)
-      }
-    }
-    if (drop > 0) {
-      hip.position.y -= Math.min(0.105, drop)
-      top.updateMatrixWorld(true)
-    }
-    for (let i = 0; i < 2; i++) {
-      const { s, leg, arm, pitch } = sides[i]
-      const t = (phase + 0.5 * i) % 1
-      plant(leg, s, leg.goal.x, leg.goal.y, leg.goal.z, pitch, s * mix(0.21, 0.065, weight) + dx * weight * 0.19)
+      const { s, arm } = sides[i]
       if (!guard && weight > 0) {
-        const reach = cos(t * tau) * (0.25 + 0.19 * sprint)
-        const ax = (big ? 0.53 : wave ? 0.28 : boxer ? 0.32 : 0.258) * s
-        const ay = (big ? 0.95 : 0.855) + 0.16 * abs(reach) + sprint * (0.158 - 0.42 * reach)
+        const reach = -s * (twist + .23 * shift) * (.26 + .18 * sprint)
+        const ax = (big ? .53 : wave ? .28 : boxer ? .32 : .258) * s
+        const ay = (big ? .95 : .855) + .16 * abs(reach) + sprint * (.158 - .42 * reach)
         if (walkout) {
           let x = ax,
             y = ay,
@@ -343,8 +324,8 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
             z = -0.215
           } else if (wave) {
             x += s * 0.09 + 0.076 * shift
-            y += 0.065 * sin(t * tau)
-            z -= 0.09 * cos(t * tau)
+            y -= 0.065 * s * shift
+            z += 0.09 * s * twist
           } else {
             x += s * 0.075
             y += 0.042 * bob
@@ -356,15 +337,47 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
           arm.hold(rest, 0, 1)
         } else {
           arm.end(v)
+          const pump = ninja ? .38 : agent ? .66 : 1
+          const sweep = (ninja ? -.47 : big ? .31 : .22) - pump * reach * .83
           arm.goal.set(
-            mix(v.x, ax, 0.88 * sprint),
-            mix(v.y, ay, sprint),
-            mix(v.z, (big ? 0.39 : 0.21) - reach, sprint) - 0.33 * reach * (1 - sprint),
+            mix(v.x + (pollen ? .09 * shift : .034 * side), ax + s * (.075 * reach - (big || brass ? 0 : .036)), .88 * sprint),
+            mix(v.y - .17 * reach + .026 * s * shift, ninja ? 1.04 + .12 * s : ay + .115, sprint),
+            mix(v.z, sweep, sprint) - (boxer ? .31 : ninja ? .19 : .49) * reach * (1 - sprint),
           )
-          arm.pole.set(s * 0.54, -1 + sprint * 0.48, -0.48 - sprint)
+          arm.pole.set(s * (.54 - .32 * sprint), -1 + sprint * .25, -.48 - sprint)
           arm.solve(weight)
         }
       }
+    }
+  }
+
+  // The guard clip also moves the pelvis. Resolve contacts after its blend.
+  let compressionDrop = 0
+  function solveSteps(dt: number) {
+    const side = last === 'walkout' ? 0 : steps.side
+    let drop = 0
+    for (let i = 0; i < 2; i++) {
+      const { leg } = sides[i]
+      const foot = steps.feet[i]
+      const { localX: x, localZ: z, lift } = foot
+      leg.goal.set(x, sole + lift, z)
+      point(leg.upper, v)
+      const reach = Math.sqrt(Math.max(0, (leg.a + leg.b - .003) ** 2 - (x - v.x) ** 2 - (z - v.z) ** 2))
+      drop = Math.max(drop, v.y - leg.goal.y - reach)
+    }
+    // Take up the slack over a few frames as the trailing heel leaves.
+    compressionDrop = Math.max(drop, compressionDrop * Math.exp(-dt * 18))
+    if (compressionDrop > .0001) {
+      hip.position.y -= Math.min(.145, compressionDrop)
+      top.updateMatrixWorld(true)
+    }
+    for (let i = 0; i < 2; i++) {
+      const { s, leg } = sides[i]
+      const foot = steps.feet[i]
+      leg.pole.set(s * (brass ? .65 : .31) + .43 * side, 0, 1)
+      leg.solve()
+      // A sharp change of facing rolls the foot around the planted heel.
+      leg.orient(foot.pitch, clamp(foot.angle, -.72, .72), 0)
     }
   }
 
@@ -659,7 +672,6 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
   function perform(emote: Emote, t: number, dt: number) {
     begin(emote, 0, (t / animations[0].duration) % 1, dt)
     if (emote === 'walkout') {
-      phase = ((t - dt) * 1.25) / entranceStride + 1
       clock = t
       gait(dt, 1.25, 0, 1, true, false)
       finish(dt, 0.18)
@@ -821,10 +833,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
       attack?.u ?? (guarding ? 0.45 : (clock / animations[0].duration) % 1),
       dt,
     )
-    const travel = mode === 'free' && grounded
     const decay = 1 - Math.exp(-dt * 14)
-    move = mix(move, travel ? ease(speed, 0, 0.57) : 0, decay)
-    run = mix(run, state.sprinting && travel ? 1 : 0, decay)
     if (guarding && speed - priorSpeed > 0.42) shock = 0.94
     lean = clamp((lean + (speed - priorSpeed) * 0.42) * Math.exp(-dt * 8), -1, 1)
     priorSpeed = speed
@@ -870,9 +879,9 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
         head.rotateX(0.1 - 0.17 * shock)
         hip.position.y -= 0.04 * shock
       }
-      gait(dt, speed, dx, dz, false, guarding)
+      gait(dt, speed, dx, dz, false, guarding, state.sprinting)
     }
-    finish(dt, attack ? (typeof attack.clip === 'string' ? 0.1 : 0.075) : mode === 'stun' ? 0.043 : 0.124)
+    finish(dt, attack ? (typeof attack.clip === 'string' ? 0.1 : 0.075) : mode === 'stun' ? 0.043 : stanceBlend)
   }
   function pose(clip: number | string, u: number, dt: number) {
     begin('pose' + clip, clip, u, dt)

@@ -13,6 +13,7 @@ import type {
   MoveKey,
   MoveSlot,
 } from '../contract'
+import { gaitStyles } from '../fighters/footwork'
 import { FIGHTERS } from '../data'
 import { gone } from '../sim/powers'
 import { effects } from './effects'
@@ -34,7 +35,6 @@ const stories: Partial<Record<FighterState['id'], string>> = {
 }
 /** Real seconds the lens spends circling a fighter who gathers a special. */
 const HERO = 1.35
-const stride = { dusk: 1.47, pollen: 1.24, brass: 1.12, rime: 1.35, ember: 1.32, tide: 1.39, nova: 1.25, basalt: 1.48, kite: 1.15, veil: 1.32, flare: 1.32, slate: 1.32 }
 type Mode = 'arena' | 'title' | 'walkout' | 'match' | 'select' | 'replay' | 'victory'
 export function createDirector(stage: Stage): Director & { dispose(): void } {
   const { camera: cam, fx } = stage,
@@ -218,7 +218,7 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
     v.root.position.copy(from).addScaledVector(dir, s * 1.25)
     v.root.rotation.set(0, atan2(dir.x, dir.z), 0)
     v.perform('walkout', s, delta)
-    const interval = stride[v.id] / 2.5,
+    const interval = gaitStyles[v.id].stride / 2.5,
       step = Math.floor(s / interval)
     if (step > Math.floor((s - delta) / interval)) {
       cues.push('step')
@@ -235,7 +235,7 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
     fx.letterbox = portrait ? 0.39 : 0.72
     fx.fade = max(1 - ease(t / 0.48), ease((t - 26.2) / 0.8))
     if (t < 15) {
-      const s = stride[v.id] / 2.5 - 0.178 + 0.13 * min(t, 2.6) + 0.38 * max(0, t - 2.6)
+      const s = gaitStyles[v.id].stride / 2.5 - 0.178 + 0.13 * min(t, 2.6) + 0.38 * max(0, t - 2.6)
       walk(v, s, dt * (t < 2.6 ? 0.13 : 0.38))
       const h = v.socket('head', point).y
       cue(2.6, 'cloth')
@@ -697,6 +697,7 @@ export function createDirector(stage: Stage): Director & { dispose(): void } {
       if (done && mode !== 'victory') return 1
       if (disposed || !views.length || (mode === 'match' && !m)) return 1
       quiet = api.reducedMotion
+      for (const v of views) v.root.userData.reducedMotion = quiet
       if (arena) arena.group.userData.reducedMotion = quiet
       dt = raw
       prev = t

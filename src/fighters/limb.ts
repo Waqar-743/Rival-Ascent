@@ -88,7 +88,7 @@ export class Limb extends Chain {
     e.copy(S).applyQuaternion(root)
   }
   /** Call once per frame when every joint is where it should be. */
-  settle(turn = 0.35) {
+  settle(turn = 0.35, planted = false) {
     const { upper, lower, tip, along, below, hinge, side } = this
     point(upper, S)
     point(lower, E)
@@ -132,12 +132,16 @@ export class Limb extends Chain {
       p.turn = p.bend = p.k = 0
     } else {
       rel.copy(low).invert().multiply(held)
-      if (rel.w < 0) rel.set(-rel.x, -rel.y, -rel.z, -rel.w)
-      const s = Math.hypot(rel.x, rel.y, rel.z),
-        k = s > 1e-5 ? (2 * Math.atan2(s, rel.w)) / s : 2
-      S.set(clamp(rel.x * k, -0.95, 0.95), clamp(rel.y * k, -0.62, 0.62), clamp(rel.z * k, -0.5, 0.5))
-      const l = S.length()
-      tip.quaternion.setFromAxisAngle(l > 1e-5 ? S.divideScalar(l) : S.set(1, 0, 0), l)
+      // Preserve floor contact when the shin flexes in a low stance.
+      if (planted) tip.quaternion.copy(rel)
+      else {
+        if (rel.w < 0) rel.set(-rel.x, -rel.y, -rel.z, -rel.w)
+        const s = Math.hypot(rel.x, rel.y, rel.z),
+          k = s > 1e-5 ? (2 * Math.atan2(s, rel.w)) / s : 2
+        S.set(clamp(rel.x * k, -0.95, 0.95), clamp(rel.y * k, -0.62, 0.62), clamp(rel.z * k, -0.5, 0.5))
+        const l = S.length()
+        tip.quaternion.setFromAxisAngle(l > 1e-5 ? S.divideScalar(l) : S.set(1, 0, 0), l)
+      }
       this.lowRoll.quaternion.setFromAxisAngle(below, clamp(twist(tip.quaternion, below), -0.6, 0.6))
     }
     upper.updateMatrixWorld(true)
