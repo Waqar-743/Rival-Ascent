@@ -18,13 +18,14 @@ export function fakeLink(room = 'rival-ascent-dev') {
       } else if (command === 'H' || command.startsWith('J')) {
         me = Math.random().toString(36)
         hosting = command === 'H'
+        const correct = command === 'J' || command === 'J192.168.43.1'
         channel = new BroadcastChannel(room)
         channel.onmessage = ({ data: { from, to, message } }) => {
           if ((to && to !== me) || (peer && from !== peer)) return
           if (!peer && hosting && message === 'join') {
             peer = from
             send('accept')
-          } else if (!peer && !hosting && message === 'host') {
+          } else if (!peer && correct && message === 'host') {
             send('join')
             return
           } else if (!peer && !hosting && message === 'accept') {
@@ -41,7 +42,7 @@ export function fakeLink(room = 'rival-ascent-dev') {
           emit('W192.168.43.1')
           send('host')
         } else {
-          if (command === 'J' || command === 'J192.168.43.1') send('join')
+          if (correct) send('join')
           timer = setTimeout(() => emit('Lsearch'), 8000)
         }
       } else if (peer) send(command)
