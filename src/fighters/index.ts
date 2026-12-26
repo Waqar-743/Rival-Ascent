@@ -123,6 +123,11 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     }
     return out
   }
+  // Parent and child twists can cancel perfectly at the keys yet choose
+  // opposite arcs during playback. Interpolate the composed orientations.
+  const replayChains = sides.flatMap(({leg, arm}) => [leg, arm]).map(limb =>
+    [limb.upper, limb.lower, limb.tip].map(bone => ({ bone, offset: nodes.indexOf(bone)*7+3 })))
+  const startRot = new T.Quaternion(), endRot = new T.Quaternion(), parentRot = new T.Quaternion()
   function apply(a: Float32Array, b: Float32Array, k: number) {
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i],
@@ -131,6 +136,18 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
       // Preserve the exact recorded signs at either end of a replay segment.
       n.quaternion.fromArray(k === 1 ? b : a, j + 3)
       if (k !== 0 && k !== 1) n.quaternion.slerp(q.fromArray(b, j + 3), k)
+    }
+    if (k > 0 && k < 1) for (const chain of replayChains) {
+      startRot.identity()
+      endRot.identity()
+      parentRot.identity()
+      for (const {bone,offset} of chain) {
+        startRot.multiply(q.fromArray(a,offset))
+        endRot.multiply(q.fromArray(b,offset))
+        q.copy(startRot).slerp(endRot,k)
+        bone.quaternion.copy(parentRot.invert()).multiply(q)
+        parentRot.copy(q)
+      }
     }
     root.updateMatrixWorld(true)
   }
@@ -152,6 +169,13 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     clock += dt
     age += dt
     if (state?.attack && other && opponent) anticipate(state, other, opponent, clip)
+    // Ease the recording into the tick on which damage is presented.
+    if (state?.attack && other && opponent && typeof clip === 'string') {
+      const a = state.attack
+      const beat = blow(MOTIONS[a.clip as string], u).hit
+      const dt = (u - beat) * state.modeDuration - .004
+      u -= dt / state.modeDuration * ease(abs(dt), .087, 0)
+    }
     sample(clip, u)
   }
   function sample(clip: string | number, u: number) {
@@ -207,7 +231,8 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
   }
   function hand(arm: Limb, s: number, x: number, y: number, z: number, k = 1, spread = 0.55) {
     arm.goal.set(x, y, z)
-    arm.pole.set(s * spread, -1, -0.48)
+    const tucked = ease(z, .18, -.08)
+    arm.pole.set(s * (spread + tucked * .65), -1, -.48 - .6 * tucked)
     arm.solve(k)
   }
   const steps = new Footwork(id, width, depth)
@@ -573,7 +598,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     attack.u += h/duration
     const previous = lastAttack, carry = held
     root.position.y = y
-    sample(clip, attack.u)
+    sample(clip, typeof clip === 'string' ? beat + .004/duration : attack.u)
     if (typeof a.clip === 'string') recorded(future,other)
     else strike(future,other)
     target(future,other,rival)
@@ -587,6 +612,22 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     preparing = false
     reach = 0
   }
+  const priorBend = [new T.Vector3(), new T.Vector3()]
+  const along = new T.Vector3(), prior = new T.Vector3()
+  let frameTime = 0
+  // A nearly straight recording has no reliable bend plane. Transport
+  // the last knee around the new hip-to-ankle line before steering it.
+  function steer(leg: Limb, i: number, settle: number) {
+    along.subVectors(leg.goal, origin).normalize()
+    prior.copy(priorBend[i]).addScaledVector(along, -along.dot(priorBend[i]))
+    if (prior.lengthSq() < .00001) return
+    prior.normalize()
+    const pole = leg.pole
+    pole.addScaledVector(along, -along.dot(pole)).normalize()
+    const angle = Math.atan2(axis.crossVectors(prior,pole).dot(along), prior.dot(pole))
+    const limit = frameTime * 19 + settle * Math.PI
+    pole.copy(prior).applyAxisAngle(along, clamp(angle, -limit, limit))
+  }
   const swing = new T.Quaternion(), inverse = new T.Matrix4()
   // The event is on the first fixed tick crossing the beat. Work in seconds
   // around that tick so fast jabs and long spinning clips have the same apex.
@@ -598,7 +639,8 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     const hit = beat?.hit ?? a.hit
     const time = (a.u - hit) * state.modeDuration - .004
     const quick = !!clip?.beats && beat !== clip
-    const span = quick ? .15 : .195
+    // Fade each tap out before the next arm takes over.
+    const span = quick ? .155 : .2
     if (abs(time) >= span || other.mode === 'rising') return
     const dx = other.pos.x - state.pos.x, dz = other.pos.z - state.pos.z
     const range = Math.hypot(dx,dz)
@@ -609,8 +651,8 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     const kick = socket.startsWith('foot'), joint = beat?.joint
     part = socket === 'chest' ? 'Arm' : joint ? kick ? 'Shin' : 'Fore' : kick ? 'Foot' : 'Fist'
     side = part === 'Arm' || m.kind === 'throw' || a.clip === 'twin-palms' || a.clip === 'dropkick' ? 0 : socket.endsWith('R') ? 1 : -1
-    reach = weight * ease(abs(time), span, quick ? .061 : .085)
-    retreat = .21 * ease(abs(time), .0045, .061)
+    reach = weight * ease(abs(time), span, quick ? .069 : .105)
+    retreat = .213 * ease(abs(time), .002, .055)
     root.updateMatrix()
     inverse.copy(root.matrix).invert()
     const high = quick || m.kind === 'high'
@@ -641,7 +683,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
       recoilMark.copy(mark)
       locked = true
     }
-    const aim = weight * ease(abs(time), span, quick ? .082 : .086)
+    const aim = weight * ease(abs(time), span, quick ? .069 : .08)
     if (part === 'Arm') {
       spine.rotateX((big ? .51 : .31) * aim)
       hip.position.y -= (big ? .19 : .105) * aim
@@ -654,7 +696,11 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     for (let i = 0; i < 2; i++) {
       const { s, arm, leg } = sides[i]
       if (side && s !== side) {
-        if (quick) hand(arm,s,s*.21,1.29,.21,aim*.86)
+        if (quick) {
+          arm.goal.set(s*.21,1.29,.21).lerp(arm.end(v),1-aim*.86)
+          arm.pole.set(s*.55,-1,-.48)
+          arm.solve()
+        }
         continue
       }
       const limb = kick ? leg : arm
@@ -671,9 +717,20 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
         limb.upper.quaternion.slerp(swing,aim)
         limb.upper.updateMatrixWorld(true)
       } else {
-        limb.pole.copy(origin).add(limb.end(v)).multiplyScalar(-.5).add(point(limb.lower,v))
-        if (limb.pole.lengthSq() < .001) limb.pole.set(s*.28,kick ? 1 : -1,.2)
-        limb.solve(aim)
+        // Blend the end point, not two independent half-turns of the
+        // thigh and shin. Chamber on the outside before extending.
+        limb.end(v)
+        limb.pole.copy(origin).add(v).multiplyScalar(-.5).add(point(limb.lower,axis))
+        limb.goal.lerp(v, 1 - aim)
+        const chamber = aim * (1 - aim)
+        if (kick) {
+          limb.goal.x += s * .64 * chamber
+          limb.goal.y += .45 * chamber
+        }
+        axis.set(s * (kick ? .75 : .48), kick ? 1 : -1, kick ? .26 : -.36)
+        limb.pole.lerp(axis, aim)
+        if (kick && !preparing && aim < 1) steer(leg, i, ease(aim,.65,1))
+        limb.solve()
       }
     }
   }
@@ -693,7 +750,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
       follow.copy(delta)
     } else {
       delta.copy(recoil ? follow : approach)
-      delta.z -= retreat * (part === 'Fist' ? .7 : .88)
+      delta.z -= retreat * (part === 'Fist' ? .72 : .91)
     }
     delta.multiplyScalar(reach)
     for (const { leg } of sides) {
@@ -705,7 +762,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     top.updateMatrixWorld(true)
     for (const { leg, s } of sides) {
       if ((part === 'Foot' || part === 'Shin') && (!side || side === s)) continue
-      const planted = ease(leg.goal.y, sole + .2, sole + .035)
+      const planted = ease(leg.goal.y, sole + .2, sole + .035) * ease(reach,0,.45)
       if (!planted) continue
       leg.goal.lerp(point(leg.tip, v), 1 - planted)
       // A long step must land under the hip, not hang above the floor
@@ -714,8 +771,9 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
       const span = Math.sqrt(Math.max(0, (leg.a + leg.b - .002)**2 - (v.y - leg.goal.y)**2))
       const dist = Math.hypot(leg.goal.x - v.x, leg.goal.z - v.z)
       if (dist > span) {
-        leg.goal.x = mix(v.x, leg.goal.x, span/dist)
-        leg.goal.z = mix(v.z, leg.goal.z, span/dist)
+        const trim = (1 - span/dist) * planted
+        leg.goal.x = mix(leg.goal.x, v.x, trim)
+        leg.goal.z = mix(leg.goal.z, v.z, trim)
       }
       swing.setFromRotationMatrix(leg.tip.matrixWorld)
       if (leg.pole.lengthSq() < .001) leg.pole.set(s*.3,0,1)
@@ -1063,6 +1121,12 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
   }
 
   function update(state: FighterState, other: FighterState | null, dt: number, rival?: FighterView) {
+    frameTime = dt
+    for (let i=0; i<2; i++) {
+      const leg = sides[i].leg
+      priorBend[i].copy(point(leg.upper,v)).add(point(leg.tip,v)).multiplyScalar(-.5).add(point(leg.lower,v))
+      priorBend[i].applyQuaternion(q.copy(root.quaternion).invert())
+    }
     opponent = rival
     const { pos, yaw, mode, modeTime, modeDuration, guarding, attack, vel, grounded } = state
     root.position.copy(pos)
@@ -1170,6 +1234,11 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
         spine.rotateX(0.095 - 0.26 * shock)
         head.rotateX(0.1 - 0.17 * shock)
         hip.position.y -= 0.04 * shock
+      }
+      if (brass && other) {
+        // Keep the brim above the rival's guard at minimum spacing.
+        const distance = Math.hypot(pos.x-other.pos.x, pos.z-other.pos.z)
+        spine.rotateX(-.16 * ease(distance, 1.14, .82))
       }
       gait(dt, speed, dx, dz, false, guarding, state.sprinting)
     }

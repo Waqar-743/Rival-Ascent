@@ -119,7 +119,7 @@ export class Limb extends Chain {
     }
     base.setFromUnitVectors(along, S).premultiply(root)
     const turned = twist(rel.copy(base).invert().multiply(high), along)
-    base.multiply(step.setFromAxisAngle(along, clamp(turned, -2.6, 2.6) * (this.arm ? 0.3 : 0.55)))
+    base.multiply(step.setFromAxisAngle(along, turned * ease(Math.abs(turned), Math.PI, 2.15) * (this.arm ? 0.3 : 0.55)))
     upper.quaternion.copy(rel.copy(root).invert().multiply(base))
     this.highRoll.quaternion.copy(base.invert()).multiply(high)
     lower.quaternion.copy(this.highRoll.quaternion).multiply(rel.copy(high).invert().multiply(low))
