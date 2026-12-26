@@ -881,7 +881,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
       point(leg.upper, v)
       const k = stepBack(t, s)
       const vertical = Math.sqrt(Math.max(0, (leg.a + leg.b - .004)**2 - (s*width - v.x)**2 - (s*depth - back*k - v.z)**2))
-      drop = Math.max(drop, v.y - vertical - sole - .31 * sin(k * Math.PI) * back)
+      drop = Math.max(drop, v.y - vertical - sole - .21 * sin(k * Math.PI) * back)
     }
     if (drop > 0) {
       hip.position.y -= drop
@@ -894,25 +894,27 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
   function recover(t: number, lost: boolean) {
     const strength = root.userData.reducedMotion ? .58 : 1
     const breath = sin(4.2 * t) * strength
-    const back = lost ? .25 : .275
-    const sink = lost ? ease(t, .22, 1.16) : 0
-    const step = ease(t, .14, .83)
+    // Clear the rival before folding forward. Keep the chest over the
+    // knees once the trailing and leading feet have both landed.
+    const back = lost ? .46 : .37
+    const sink = lost ? ease(t, .96, 1.64) : 0
+    const step = ease(t, .16, .89)
     const dip = .055 * sin(step * Math.PI)
     hip.position.set(.035 * strength * sin(t * 3.7), tall(.816) - .148 * sink - dip + .018 * breath, -.04 - step * back)
     hip.rotation.set(.05 + .12 * sink, .094 * cos(t*3), 0)
-    spine.rotation.set(.14 + .6 * sink + .064 * breath, -.12, .045 * sin(3*t))
+    spine.rotation.set(.09 + .39 * sink + .064 * breath, -.12, .045 * sin(3*t))
     chest.rotation.set(.115 * sink + .055 * breath, .13 * cos(t*2.43), 0)
     head.rotation.set(.13 + .23 * ease(t,.45,1.06) - .085 * breath - .2*sink, .12*sin(t*2.7), -.11*sink)
     fitStance(back, t)
     for (const {s,leg,arm} of sides) {
       const k = stepBack(t, s)
       const lift = sin(k * Math.PI) * back
-      plant(leg, s, s*width, sole + .31 * lift, s*depth - back*k, .56*lift)
+      plant(leg, s, s*width, sole + .21 * lift, s*depth - back*k, .56*lift)
       point(leg.lower,v)
       const relax = ease(t,.24,1.12)
       hand(arm, s, mix(s * (big ? .48 : .275), v.x, sink),
         mix(1.35 - relax * (.39 + s * .122) + breath * .047, v.y + .135, sink),
-        mix(.38 - .24 * relax - step * back, v.z - .06, sink))
+        mix(.29 - .15 * relax - step * back, v.z - .06, sink))
     }
   }
 
