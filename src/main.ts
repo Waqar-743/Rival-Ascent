@@ -367,6 +367,7 @@ function step(raw: number) {
     }
     frozen = true
     audio.update(raw, 0)
+    if (!document.hidden) stage.render(0) // turning the phone clears the picture
     return
   }
   if (frozen) { frozen = false; input.clear() }
