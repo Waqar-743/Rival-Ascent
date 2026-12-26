@@ -154,6 +154,8 @@ models and arenas again from the raw sources.
 
 ## Credits
 
+Developed by [Waqar Ahmed](https://github.com/Waqar-743).
+
 Built with [three.js](https://threejs.org). The fighters, portraits, crowd and set pieces began as AI-made pictures. The arenas use
 photographs and scans from [Poly Haven](https://polyhaven.com) and terrain from the Copernicus programme. Voices and sound recordings are listed in
 [src/audio/CREDITS.md](src/audio/CREDITS.md). Other notes: [arenas](src/arena/CREDITS.md),

@@ -362,6 +362,11 @@
   width: min(90%, 80vh);
   filter: drop-shadow(0 4px 0 var(--paper));
 }
+.ra .title .by {
+  font-size: clamp(12px, 2.3vh, 30px);
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 4px #000a;
+}
 .ra .title button {
   padding: 0.58em 1.35em;
   font-size: clamp(16px, 3.4vh, 52px);

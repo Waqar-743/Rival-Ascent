@@ -17,6 +17,7 @@ import './board.css'
 type Page = Screen | 'settings' | 'controls' | 'moves' | 'pause' | 'board' | 'layout'
 type Choice = Parameters<UIHost['start']>[0]
 const modes = ['ladder', 'single', 'versus', 'training'] as const
+const DEVELOPER = 'Waqar Ahmed'
 const labels = ['Ladder', 'Single fight', 'Two players', 'Training', 'Leaderboard', 'How to play', 'Settings']
 const entries = [...modes, 'board', 'controls', 'settings']
 const keys = [
@@ -243,6 +244,7 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
             .join('') +
           button('layout', 'Move the buttons<b>Open &nbsp; ›</b>', 'row') +
           (inApp || !document.fullscreenEnabled ? '' : button('full', 'Full screen<b>' + icon('full') + '</b>', 'row')) +
+          `<p>Rival Ascent 3D. Developed by <b>${DEVELOPER}</b>.</p>` +
           '<p>Voices: Kenney, HaelDB (CC0) and SkyRae, “Female Warrior Grunts”, OpenGameArt (CC BY 3.0), edited.</p>'
         )
       case 'controls':
@@ -313,7 +315,7 @@ export function createUI(root: HTMLElement, host: UIHost): UI {
       return
     }
     if (page === 'title') {
-      main.innerHTML = logo + button('enter', touchScreen ? 'Tap to start' : 'Press any key / tap to start', 'action')
+      main.innerHTML = logo + button('enter', touchScreen ? 'Tap to start' : 'Press any key / tap to start', 'action') + `<small class="by">Developed by <b>${DEVELOPER}</b></small>`
       return
     }
     if (page === 'film') {
