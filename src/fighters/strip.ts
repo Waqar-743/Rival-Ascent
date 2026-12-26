@@ -32,6 +32,7 @@ export class Strip {
   private out: T.Vector3
   private body: T.Object3D
   private fresh = true
+  private anchor = new T.Vector3()
   /** Thighs this strip lies on, with their angle towards it in the modelled pose, and how far they lift it now. */
   private legs: { hip: T.Bone; knee: T.Bone; rest: number }[] = []
   private lift = 0
@@ -69,7 +70,7 @@ export class Strip {
   update(dt: number) {
     const { bones, spot, was, reach, body, data } = this,
       n = spot.length
-    const root = a.copy(bones[0].position).applyMatrix4(body.matrixWorld).clone()
+    const root = this.anchor.copy(bones[0].position).applyMatrix4(body.matrixWorld)
     home.setFromRotationMatrix(body.matrixWorld)
     const upright = 1 - 2 * (home.x * home.x + home.z * home.z)
     // a body that lies down keeps its cloth close to it
