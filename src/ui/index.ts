@@ -119,6 +119,12 @@ export function createUI(root: HTMLElement, host: PhoneHost): UI & { phones: Ret
   notice.setAttribute('role', 'status')
   root.append(notice)
   let waiting = false
+  function updateNotice() {
+    const fight = phones?.fight
+    const line = fight?.paused ? (page === 'pause' && fight.reason === 'You paused' ? '' : fight.reason)
+      : waiting ? 'Waiting for your rival' : ''
+    if (notice.textContent !== line) notice.textContent = line
+  }
   const main = root.querySelector('main')!,
     sub = root.querySelector('aside')!
   void loadObjectURL(challengers, 'image/webp')
@@ -699,7 +705,11 @@ export function createUI(root: HTMLElement, host: PhoneHost): UI & { phones: Ret
   let held = 0
   return {
     show, phones,
-    waiting(on) { waiting = on },
+    waiting(on) {
+      if (waiting === on) return
+      waiting = on
+      updateNotice()
+    },
     back: goBack,
     pause() { if (page === 'match') act('pause') },
     inset,
@@ -758,9 +768,7 @@ export function createUI(root: HTMLElement, host: PhoneHost): UI & { phones: Ret
     update() {
       const fight = phones?.fight
       if (fight) {
-        const line = fight.paused ? (page === 'pause' && fight.reason === 'You paused' ? '' : fight.reason)
-          : waiting ? 'Waiting for your rival' : ''
-        if (notice.textContent !== line) notice.textContent = line
+        updateNotice()
         if (page === 'result') {
           const vote = main.querySelector<HTMLElement>('[data-vote]')!
           const message = fight.vote ? 'Waiting for your rival' : fight.peerVote === 'rematch' ? 'Your rival wants a rematch'

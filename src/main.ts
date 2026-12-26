@@ -42,7 +42,7 @@ const audio = createAudio()
 
 let flow: Flow = 'boot'
 let paused = false
-let stalledSince = 0
+let lastProgress = 0
 let frozen = false
 let arena: ArenaView | null = null
 let views: FighterView[] = []
@@ -196,7 +196,7 @@ function beginFight(cfg: FightChoice) {
 function loadFight(next: MatchConfig) {
   config = next
   const { arena: place, fighters } = next
-  stalledSince = 0
+  lastProgress = 0
   replayed = -1
   frozen = false
   flow = 'loading'
@@ -371,7 +371,7 @@ function step(raw: number) {
       input.clear()
       if (match) for (const side of [0, 1] as const) audio.event({ type: 'chargeCancel', side }, match.state)
     }
-    stalledSince = 0
+    lastProgress = 0
     frozen = true
     audio.update(raw, 0)
     return
@@ -395,9 +395,8 @@ function step(raw: number) {
         : 0
       const waitingRound = sync.status === 'round' && !decided()
       const now = performance.now()
-      if (played || !scale || cut || sync.status === 'finished') stalledSince = 0
-      else if (!stalledSince) stalledSince = now
-      ui.waiting(waitingRound ? replayed === sync.step : !!stalledSince && now - stalledSince >= 500)
+      if (!lastProgress || played || !scale || cut || sync.status === 'finished') lastProgress = now
+      ui.waiting(waitingRound ? replayed === sync.step : now - lastProgress >= 500)
     } else {
       accumulator = Math.min(accumulator + dt, 0.1)
       // The round-end pose holds until the wipe has covered it.
