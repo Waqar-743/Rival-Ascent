@@ -76,6 +76,8 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     agent = id === 'slate'
   /** hip heights were written for the first models; this carries them over to the body's own legs */
   const tall = (y: number) => y * body.k + body.lift
+  // Keep the original move definitions for simulation distances and timing.
+  const straight = dragon ? 'zen-straight' : rime ? 'kok-straight' : brass ? 'kib-palm' : undefined
   const { sole } = body
   const width = dusk ? 0.211 : pollen ? 0.265 : brass ? 0.29 : rime ? 0.185 : big ? 0.335 : wave ? 0.24 : nova ? 0.18 : 0.21
   const depth = dusk ? 0.293 : pollen ? 0.263 : brass ? 0.135 : rime ? 0.242 : big ? 0.19 : 0.22
@@ -466,7 +468,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
   function recorded(state: FighterState, other: FighterState | null) {
     const a = state.attack!,
       m = def.moves[a.move],
-      motion = MOTIONS[a.clip as string],
+      motion = MOTIONS[a.move === 'cross' && straight ? straight : a.clip as string],
       { u, hit } = a,
       now = blow(motion, u),
       last = now === motion,
@@ -484,12 +486,24 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     if (u <= hit) held = last && front > 0 && front < 2.4 ? clamp(motion.far * size - front, -0.1, 0.36) : 0
     mid.x -= motion.side * size * u
     mid.z -= ground * size + held * ease(u, motion.beats ? hit - 0.12 : 0.06, hit) * ease(u, 1, hit + 0.1)
+    // The athletes used longer stances than the fighters. Raise the seat over the shorter base.
+    if (a.move === 'cross' && straight) mid.y += size * (brass ? 0.22 : dragon ? 0.13 : 0)
     mover.seat(hip, mid, turn)
     top.updateMatrixWorld(true)
     const s = now.limb.endsWith('R') ? 1 : -1,
       kick = now.limb.startsWith('foot'),
       quick = motion.beats ? 0.55 : 1,
       touch = pulse(u, now.hit - 0.11 * quick, now.hit - 0.012, now.hit + 0.035 * quick, now.hit + 0.16 * quick)
+    if (a.move === 'cross' && straight) {
+      // Planted reverse punch. Keep the feet at the guard marks as the pelvis turns.
+      const guard = ease(u, hit + 0.09, 0.88)
+      for (const { leg, arm, s: n } of sides) {
+        plant(leg, n, width * n, sole, depth * n, 0, n * 0.21)
+        const cover = n === s ? guard : Math.max(guard, 0.32)
+        if (cover) hand(arm, n, n * (brass ? 0.27 : 0.18), tall(brass ? 1.29 : 1.39), n === s ? (brass ? 0.41 : 0.25) : 0.42, cover)
+      }
+      top.updateMatrixWorld(true)
+    }
     const palm = crane || brass || dusk || a.clip === 'twin-palms'
     if (!kick) for (const { arm, s: n } of sides) if (n === s || a.clip === 'twin-palms') arm.hold(now.joint ? rest : 1, palm && !now.joint ? 1.05 : 0, last ? pulse(u, 0.08, hit - 0.05, hit + 0.12, hit + 0.34) : touch)
     if (!touch || now.joint || front > 2 || now.limb === 'chest') return
@@ -803,7 +817,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
               : 'jump'
     begin(
       key,
-      attack?.clip ?? (guarding ? def.guardClip : def.stanceClip),
+      attack?.move === 'cross' && straight ? straight : attack?.clip ?? (guarding ? def.guardClip : def.stanceClip),
       attack?.u ?? (guarding ? 0.45 : (clock / animations[0].duration) % 1),
       dt,
     )

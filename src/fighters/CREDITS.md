@@ -13,6 +13,9 @@
 
 The punches and kicks are cut from recordings of real martial artists, then retargeted and edited for these bodies:
 
+- Reverse punches from the [Karate Stances Dataset](https://doi.org/10.6084/m9.figshare.32288943),
+  Pavani, Parolini, Goethel and Vilas-Boas, University of Porto, CC0 1.0.
+  Trials ID014_ZEN_T4, ID004_KOK_T1 and ID014_KIB_T4 were retargeted with edited recoveries.
 - Karate motion: Szczęsna, Błaszczyszyn & Pawlyta, Scientific Data 8:13 (2021),
   [recordings](https://doi.org/10.6084/m9.figshare.c.4981073), CC0.
 - Motion capture: Open Motion Project by ACCAD / The Ohio State University,

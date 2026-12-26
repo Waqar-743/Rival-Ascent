@@ -65,6 +65,10 @@ export const MOVES = {
   'other-side': { chain: [['vanish', .04, 1, .66], ['back-kick', .06, 1, .84]], skip: ['vanish'] },
   'red-dragon': { chain: [['lunge-jab', .02, .72, .36], ['cross', .16, .66, .25], ['jab', .1, .74, .23], ['flying-side-kick', .1, 1, .8]] },
   'marked': { chain: [['parry', 0, .92, .42], ['cross', .16, .68, .27], ['elbow', .12, .7, .3], ['hook-kick', .12, .95, .8]], skip: ['parry'] },
+  // The trials hold full extension. Retrace the delivery after a short pause, then lift both hands to guard in the rig.
+  'zen-straight': { src: 'ID014_ZEN_T4', from: 713, hit: 755, after: [[.44, 758]], to: 714, time: .56, at: .36, limb: 'right hand' },
+  'kok-straight': { src: 'ID004_KOK_T1', from: 688, hit: 729, after: [[.44, 732]], to: 689, time: .56, at: .36, limb: 'right hand' },
+  'kib-palm': { src: 'ID014_KIB_T4', from: 654, hit: 695, after: [[.49, 698]], to: 655, time: .48, at: .42, limb: 'right hand' },
   'cut-sweep': { src: 'keyed:cut-sweep', from: 1, hit: 45, to: 95, time: .74, at: .47, limb: 'right foot' },
 }
 /** Only used inside combinations. */

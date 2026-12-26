@@ -1,5 +1,6 @@
-// Reads motion recordings into one shared form. Sources, all free to use in a game (see README):
+// Reads motion recordings into one shared form. Sources, all free to use in a game (see src/fighters/CREDITS.md):
 //   B0391-S04-E02-T01          Kyokushin karate, Szczesna et al. 2021 (CC0)
+//   ID014_ZEN_T4              Karate Stances Dataset, University of Porto (CC0)
 //   135_07                     Carnegie Mellon University motion capture database
 //   G15_RoundhouseBodyRight    Open Motion Project, ACCAD, The Ohio State University (CC BY 3.0)
 // a pose = middle of the hips (leg lengths), world turns of hips, chest, head and feet, and the world frames of the limbs.
@@ -23,7 +24,7 @@ export function limb(a, b, c, hinge, arm) {
 
 // ------------------------------------------------------------------ files
 const CMU = 'https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/', KARATE = 'https://api.figshare.com/v2/articles/12315629', OSU = 'https://accad.osu.edu/sites/accad.osu.edu/files/Male2_bvh.zip'
-let zip
+const archives = new Map()
 async function range(url, a, b) { for (let k = 0; ; k++) try { const r = await fetch(url, { headers: { range: `bytes=${a}-${b}` } }); if (r.status !== 206) throw Error('status ' + r.status); return Buffer.from(await r.arrayBuffer()) } catch (e) { if (k > 3) throw e } }
 function entries(d) { // the table of contents of a zip file
   const all = []
@@ -35,9 +36,11 @@ function entries(d) { // the table of contents of a zip file
   return all
 }
 const unzipped = (b, f) => { const s = f.o + 30 + b.readUInt16LE(f.o + 26) + b.readUInt16LE(f.o + 28), d = b.subarray(s, s + f.c); return f.m ? inflateRawSync(d) : d }
-async function listing(dir) { // the karate archive has 10 GB; only the wanted recordings are read from it
-  if (zip) return zip
-  const f = (await (await fetch(KARATE)).json()).files[0], keep = dir + '/karate.json'; zip = { url: f.download_url }
+async function listing(dir, porto = false) { // the karate archive has 10 GB; only the wanted recordings are read from it
+  if (archives.has(porto)) return archives.get(porto)
+  const f = (await (await fetch(porto ? 'https://api.figshare.com/v2/articles/32288943' : KARATE)).json()).files.find(x => !porto || x.name === 'KDS_kinematic_timeseries.zip')
+  const keep = dir + (porto ? '/porto.json' : '/karate.json'), zip = { url: f.download_url }
+  archives.set(porto, zip)
   if (existsSync(keep)) { zip.all = JSON.parse(readFileSync(keep, 'utf8')); return zip }
   const tail = await range(f.download_url, f.size - 70000, f.size - 1), i = tail.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6])), j = tail.lastIndexOf(Buffer.from([0x50, 0x4b, 6, 6]))
   let n = tail.readUInt32LE(i + 12), off = tail.readUInt32LE(i + 16); if (j >= 0) { n = Number(tail.readBigUInt64LE(j + 40)); off = Number(tail.readBigUInt64LE(j + 48)) }
@@ -47,9 +50,11 @@ async function listing(dir) { // the karate archive has 10 GB; only the wanted r
 /** name is '135_07' (Carnegie Mellon) or 'B0391-S04-E02-T01' (karate). Downloads it once. */
 export async function fetchSource(name, dir) {
   mkdirSync(dir, { recursive: true })
-  if (name.startsWith('B')) {
-    const path = `${dir}/${name}.c3d`; if (existsSync(path)) return path
-    const { url, all } = await listing(dir), f = all.find((x) => x.name.endsWith(name + '.c3d')); if (!f) throw Error('no recording ' + name)
+  const porto = name.startsWith('ID')
+  if (porto || name.startsWith('B')) {
+    const ext = porto ? '_kinematics.csv' : '.c3d'
+    const path = `${dir}/${name}${ext}`; if (existsSync(path)) return path
+    const { url, all } = await listing(dir, porto), f = all.find((x) => x.name.endsWith(name + ext)); if (!f) throw Error('no recording ' + name)
     const h = await range(url, f.o, f.o + 29), s = f.o + 30 + h.readUInt16LE(26) + h.readUInt16LE(28), b = await range(url, s, s + f.c - 1); writeFileSync(path, f.m ? inflateRawSync(b) : b); return path
   }
   const path = `${dir}/${name}.bvh`; if (existsSync(path)) return path
@@ -122,4 +127,32 @@ function readBVH(path, stand) {
   }
   return { n: F.length, rate, leg: .86, pose, sole: .08 }
 }
-export const read = (path) => (path.endsWith('.c3d') ? readC3D(path) : readBVH(path))
+// Theia3D segment origins are proximal joints. Z is up, the punch runs along +Y or (horse stance) +X.
+function readPorto(path) {
+  const [header, ...rows] = readFileSync(path, 'utf8').trim().split(/\r?\n/).map(line => line.split(','))
+  const horse = path.includes('_KIB_'), columns = new Map(header.map((key, i) => [key, i]))
+  const up = V([0, 1, 0]), right = V([1, 0, 0])
+  const pose = (i) => {
+    const get = (key) => {
+      const j = columns.get(key + '_x'), row = rows[i]
+      const x = +row[j], y = +row[j + 1], z = +row[j + 2]
+      return horse ? V([y, z, x]) : V([-x, z, y])
+    }
+    const sides = ['l_', 'r_'].map(prefix => {
+      const hip = get(prefix + 'thigh'), knee = get(prefix + 'shank'), ankle = get(prefix + 'foot'), toe = get(prefix + 'toes')
+      const shoulder = get(prefix + 'uarm'), elbow = get(prefix + 'larm'), wrist = get(prefix + 'hand')
+      const foot = facing(up.clone().cross(toe.clone().sub(ankle)), up)
+      const leg = limb(hip, knee, ankle, right.clone().applyQuaternion(foot))
+      const arm = limb(shoulder, elbow, wrist, right.clone().negate(), true)
+      return { hip, knee, ankle, toe, shoulder, elbow, wrist, foot, leg, arm }
+    })
+    const [l, r] = sides, mid = l.hip.clone().lerp(r.hip, .5)
+    const hips = facing(l.hip.clone().sub(r.hip), up)
+    const chest = facing(l.shoulder.clone().sub(r.shoulder), l.shoulder.clone().lerp(r.shoulder, .5).sub(mid))
+    return { mid, hips, chest, head: new Quaternion(), sides }
+  }
+  const { sides } = pose(0)
+  const leg = sides.reduce((n, s) => n + (s.hip.distanceTo(s.knee) + s.knee.distanceTo(s.ankle)) / 2, 0)
+  return { n: rows.length, rate: 180, leg, sole: (sides[0].ankle.y + sides[1].ankle.y) / 2, pose }
+}
+export const read = (path) => path.endsWith('.csv') ? readPorto(path) : path.endsWith('.c3d') ? readC3D(path) : readBVH(path)
