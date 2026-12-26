@@ -202,6 +202,7 @@ export function effects(stage: Stage) {
   function burst(o: Vec3, hue: Hue, big = false, guard = false, jab = false, id?: FighterId, star = false, dir?: Vec3) {
     lens.subVectors(stage.camera.position, o).normalize()
     p.set(o.x, o.y, o.z).addScaledVector(lens, 0.22)
+    const low = stage.quality === 'low'
     if (!quiet) {
       const s = spawn('flash', p, big ? (guard ? 1.1 : star ? 1.35 : 1.5) : jab ? 0.55 : guard ? 0.6 : 0.85, big ? 0.2 : 0.11, hue, big ? (guard ? 2 : 1.25) : 1.35)
       s.bolt = big && !guard
@@ -214,16 +215,16 @@ export function effects(stage: Stage) {
       }
     }
     if (guard) {
-      sparks(p, big ? 26 : 9, hue, big ? 4.4 : 3, 1.6, 0.013, 0.3)
+      sparks(p, low ? 4 : big ? 26 : 9, hue, big ? 4.4 : 3, 1.6, 0.013, 0.3)
       spawn('ring', p, big ? 1.5 : 0.62, big ? 0.34 : 0.2, hue, big ? 1 : 0.6)
       smoke(p, 2, 0.6, 0.58, 0.55, 0.16, 0.2, 0.5, 0.5)
       return
     }
-    sweat(o, big ? 30 : jab ? 10 : 20, big ? 3.8 : jab ? 2.3 : 3, dir)
+    sweat(o, low ? 5 : big ? 30 : jab ? 10 : 20, big ? 3.8 : jab ? 2.3 : 3, dir)
     smoke(o, big ? 4 : 2, 0.62, 0.59, 0.55, big ? 0.24 : 0.16, big ? 0.34 : 0.2, 0.62, 0.65)
     if (!big) {
       if (!jab) {
-        sparks(p, 7, hue, 2.6, 1.2, 0.011, 0.24)
+        sparks(p, low ? 3 : 7, hue, 2.6, 1.2, 0.011, 0.24)
         if (!quiet) spawn('ring', p, 0.95, 0.2, 'white', 0.42)
       }
       return
@@ -232,7 +233,7 @@ export function effects(stage: Stage) {
       spawn('ring', p, star ? 1.55 : 2.3, star ? 0.28 : 0.36, hue, star ? 0.85 : 1.1)
       spawn('halo', o, star ? 2 : 2.7, star ? 0.4 : 0.5, hue, star ? 0.65 : 0.9).p.y = 0.03
     }
-    sparks(p, star ? 34 : 24, hue, 6, 1.9, 0.02, 0.5)
+    sparks(p, low ? 10 : star ? 34 : 24, hue, 6, 1.9, 0.02, 0.5)
     if (star || !id) return
     switch (id) {
       case 'ember':
