@@ -1,3 +1,16 @@
+.ra .phoneNotice:not(:empty) {
+  position:absolute; z-index:8; left:50%; top:29%; transform:translateX(-50%);
+  padding:.55em 1.1em; background:var(--ink); color:var(--lime); font-weight:800;
+  white-space:nowrap; clip-path:var(--brush); pointer-events:none;
+}
+.ra.linked .name small { font-size:.75em; color:var(--paper) }
+.ra.linked .s0 .name small { color:var(--lime) }
+.ra.linked .result [data-vote]:empty { display:none }
+.ra.linked .result [data-vote] { font-weight:800 }
+.ra.linked .result button:disabled { display:none }
+.ra.linked .result h2 { font-size:1.12em }
+.ra.linked .result article { gap:.55em }
+.ra.linked .result~address { display:none }
 /* The extra mode sits beside the other fights. Keep the four utility buttons together. */
 .ra .menu:has([data-id=phones]) article { gap:.35em }
 .ra .menu:has([data-id=phones]) .logo { margin-bottom:.25em }

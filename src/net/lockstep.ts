@@ -168,6 +168,7 @@ export class Lockstep {
     if (differs) {
       const host = this.side ? peer : check.hash, join = this.side ? check.hash : peer
       this.mismatches.push({ step: n, host, join })
+      console.warn('Fight state mismatch', this.mismatches.at(-1))
       if (this.mismatches.length > 8) this.mismatches.shift()
       if (this.side) this.repairAt = n
       else this.send('fightRepair', n, { hash: host, text: check.text })

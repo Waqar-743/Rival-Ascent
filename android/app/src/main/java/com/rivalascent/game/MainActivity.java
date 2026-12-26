@@ -218,6 +218,7 @@ public final class MainActivity extends Activity {
         if (web != null) {
             web.onResume();
             phones.pause(false);
+            web.evaluateJavascript("window.rivalResume && rivalResume()", null);
         }
     }
 

@@ -38,8 +38,8 @@ export class PhoneFight {
   private theirs = false
   away = false
   peerAway = false
-  rematch = false
-  peerRematch = false
+  vote: 'rematch' | 'change' | null = null
+  peerVote: 'rematch' | 'change' | null = null
 
   constructor(settings: Settings, readonly side: Side, private link: Link) {
     this.sync = new Lockstep(settings, side, link)
@@ -67,10 +67,10 @@ export class PhoneFight {
     this.link.sendSure({ type: 'pause', seed: this.seed, on })
   }
 
-  requestRematch() {
-    if (this.rematch || this.sync.status !== 'finished') return
-    this.rematch = true
-    this.link.sendSure({ type: 'rematch', seed: this.seed })
+  choose(type: 'rematch' | 'change') {
+    if (this.vote || this.sync.status !== 'finished') return
+    this.vote = type
+    this.link.sendSure({ type, seed: this.seed })
   }
 
   receive(message: Record<string, unknown>) {
@@ -78,7 +78,8 @@ export class PhoneFight {
     const fields = Object.keys(message).length
     if (message.type === 'loaded' && fields === 2) this.peerLoaded = true
     else if (message.type === 'pause' && fields === 3 && typeof message.on === 'boolean') this.theirs = message.on
-    else if (message.type === 'rematch' && fields === 2 && this.sync.status === 'finished') this.peerRematch = true
+    else if ((message.type === 'rematch' || message.type === 'change') && fields === 2 &&
+        this.sync.status === 'finished' && !this.peerVote) this.peerVote = message.type
     else this.sync.sure(message)
   }
 }

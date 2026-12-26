@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { makePhones, type PhoneHost } from './phones'
+import { newFight } from '../net/phoneFight'
 import { createLink, type Bridge } from '../net/link'
 
 function fixture(role: 'host' | 'join') {
@@ -11,7 +12,7 @@ function fixture(role: 'host' | 'join') {
   const link = createLink(bridge)
   const lobby = makePhones(link, {
     previewArena() {}, previewFighter() {}, quit() {},
-    startLinked(game) { starts.push(game); return 'Connected.' },
+    startLinked(game) { starts.push(game) },
   }, () => {})
   lobby.act(role)
   emit('C')
@@ -20,7 +21,7 @@ function fixture(role: 'host' | 'join') {
 
 test('the host only starts once both fighters commit to the current arena', () => {
   const { emit, sent, starts, lobby } = fixture('host')
-  const pick = (revision: number) => emit('S' + JSON.stringify({ type: 'pick', revision, fighter: 'slate', ready: true }))
+  const pick = (revision: number) => emit('S' + JSON.stringify({ type: 'pick', revision, fighter: 'slate', ready: true, reduced: true }))
   pick(0)
   lobby.act('dusk')
   lobby.act('place')
@@ -33,26 +34,30 @@ test('the host only starts once both fighters commit to the current arena', () =
   emit('P0')
   pick(1)
   assert.equal(starts.length, 1)
-  assert.deepEqual(starts[0].fighters, ['dusk', 'slate'])
-  assert.equal(starts[0].arena, 'fuji')
+  assert.deepEqual(starts[0].sync.settings.config.fighters, ['dusk', 'slate'])
+  assert.equal(starts[0].sync.settings.config.arena, 'fuji')
   assert.equal(starts[0].side, 0)
-  assert.equal(sent.at(-1), 'S{"type":"begin","revision":1}')
+  assert.deepEqual(JSON.parse(sent.at(-1)!.slice(1)), { type: 'begin', revision: 1, settings: starts[0].sync.settings })
+  assert.equal(starts[0].sync.settings.reducedMotion, true)
 })
 
 test('a guest must confirm a changed arena and only starts on the host signal', () => {
   const { emit, starts, lobby } = fixture('join')
-  emit('S{"type":"pick","fighter":"unknown","ready":true,"revision":0,"arena":"shrine"}')
+  emit('S{"type":"pick","fighter":"unknown","ready":true,"reduced":false,"revision":0,"arena":"shrine"}')
   assert.doesNotMatch(lobby.panel(), /data-id="ready"/)
-  emit('S{"type":"pick","fighter":"veil","ready":false,"revision":0,"arena":"shrine"}')
+  emit('S{"type":"pick","fighter":"veil","ready":false,"reduced":false,"revision":0,"arena":"shrine"}')
   lobby.act('ready')
-  emit('S{"type":"pick","fighter":"veil","ready":true,"revision":1,"arena":"falls"}')
+  emit('S{"type":"pick","fighter":"veil","ready":true,"reduced":false,"revision":1,"arena":"falls"}')
   emit('S{"type":"begin","revision":1}')
   assert.equal(starts.length, 0)
   lobby.act('ready')
   emit('S{"type":"begin","revision":0}')
   assert.equal(starts.length, 0)
   emit('S{"type":"begin","revision":1}')
-  assert.deepEqual(starts[0].fighters, ['veil', 'tide'])
+  assert.equal(starts.length, 0)
+  const settings = newFight({ fighters: ['veil', 'tide'], arena: 'falls' }, 12, false, false)
+  emit('S' + JSON.stringify({ type: 'begin', revision: 1, settings }))
+  assert.deepEqual(starts[0].sync.settings.config.fighters, ['veil', 'tide'])
   assert.equal(starts[0].side, 1)
   emit('Lleft')
   assert.match(lobby.panel(), /Your rival left/)

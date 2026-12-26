@@ -42,6 +42,8 @@ const audio = createAudio()
 
 let flow: Flow = 'boot'
 let paused = false
+let stalled = 0
+let frozen = false
 let arena: ArenaView | null = null
 let views: FighterView[] = []
 let match: Match | null = null
@@ -112,9 +114,14 @@ const ui = createUI(document.getElementById('ui')!, {
     })
   },
   start: begin,
-  startLinked() { return 'Connected. The fight comes in the next step.' },
+  startLinked(game) {
+    ladder = current = null
+    director.reducedMotion = game.sync.settings.reducedMotion
+    loadFight(game.sync.settings.config)
+  },
   pause(on) {
-    if (flow !== 'match') return
+    if (flow !== 'match' && !(ui.phones?.fight && flow === 'ko')) return
+    ui.phones?.fight?.pause(on)
     paused = on
     input.clear()
     if (on && match) for (const side of [0, 1] as const) audio.event({ type: 'chargeCancel', side }, match.state)
@@ -146,11 +153,16 @@ async function guard(job: () => Promise<void>) {
   try { await job() } catch (e) {
     console.error(e)
     ui.subtitle('Something failed to load. Check the files are complete and try again.')
-    if (flow === 'loading') toMenu()
+    if (flow === 'loading') {
+      if (ui.phones?.fight) ui.phones.leave('The fight could not load. Try again.')
+      else toMenu()
+    }
   }
 }
 
 function toMenu() {
+  director.reducedMotion = settings.reducedMotion
+  input.clear()
   const mine = ++ticket
   cut = null
   match = null; config = null; paused = false; ladder = null
@@ -173,20 +185,27 @@ function begin(cfg: FightChoice) {
 function beginFight(cfg: FightChoice) {
   current = cfg
   const { rival, arena: place, difficulty } = ladder ? ladderFight(ladder, cfg.difficulty) : cfg
-  config = {
+  loadFight({
     fighters: [cfg.player, rival], arena: place,
     difficulty,
     target: 2, roundSeconds: 60,
     mode: cfg.mode === 'versus' ? 'versus' : cfg.mode === 'training' ? 'training' : 'cpu',
     seed: (Date.now() ^ (Math.random() * 1e9)) >>> 0,
-  }
+  })
+}
+function loadFight(next: MatchConfig) {
+  config = next
+  const { arena: place, fighters } = next
+  stalled = 0
+  replayed = -1
+  frozen = false
   flow = 'loading'
   match = null; paused = false; cut = null; finisher = ''
   ui.subtitle(null)
   ui.show('loading'); ui.progress(0.15)
   const mine = ++ticket
   void guard(async () => {
-    if (!(await setFighters([cfg.player, rival], mine))) return
+    if (!(await setFighters(fighters, mine))) return
     ui.progress(0.55)
     if (!(await setArena(place, mine))) return
     ui.progress(1)
@@ -194,21 +213,23 @@ function beginFight(cfg: FightChoice) {
     // Compile everything now so the first punch never hitches.
     await stage.warm()
     if (mine !== ticket) return
-    if (cfg.mode === 'training') return startFight()
+    if (next.mode === 'training') return startFight()
     flow = 'walkout'
     director.startWalkout(views[0], views[1], arena!)
     audio.setMusic('walkout', place)
-    audio.announce('versus', rival)
+    audio.announce('versus', fighters[ui.phones?.fight?.side ? 0 : 1])
     ui.show('film')
   })
 }
 function startFight() {
-  match = createMatch(config!)
+  const phone = ui.phones?.fight
+  phone?.finishWalkout()
+  match = phone?.sync.match ?? createMatch(config!)
   accumulator = 0; koTimer = 0
   input.clear()
-  input.versus = config!.mode === 'versus'
+  input.versus = !phone && config!.mode === 'versus'
   flow = 'match'
-  director.startMatch(views[0], views[1], arena!)
+  director.startMatch(views[0], views[1], arena!, phone?.side)
   audio.setMusic('fight', config!.arena)
   ui.film(null, 'walkout')
   ui.show('match')
@@ -216,11 +237,11 @@ function startFight() {
 /** Runs the change once the wipe hides the picture. */
 function change(go: () => void) {
   ui.wipe()
-  cut = { wait: settings.reducedMotion ? 0 : 0.27, go }
+  cut = { wait: director.reducedMotion ? 0 : 0.27, go }
 }
 const decided = () => { const { winner, wins } = match!.state; return winner !== null && wins[winner] >= config!.target }
 // The bell has no finishing blow to replay.
-let knockout = false, elapsed = 0
+let knockout = false, elapsed = 0, replayed = -1
 const recovery = [-1, -1]
 const finishing: FighterState[] = []
 function startReplay() {
@@ -239,28 +260,38 @@ function endReplay(covered = false) {
   }
   transition(() => {
     // The round-end pause is over; the next thing on the screen is the next round.
-    while (match!.state.phase === 'roundEnd') match!.step(input.read(0), 0)
+    const phone = ui.phones?.fight
+    if (phone) {
+      replayed = phone.sync.step
+      phone.sync.ready()
+    }
+    else while (match!.state.phase === 'roundEnd') match!.step(input.read(0), 0)
     accumulator = 0
     input.clear()
     flow = 'match'
-    director.startMatch(views[0], views[1], arena!)
+    director.startMatch(views[0], views[1], arena!, phone?.side)
     ui.show('match')
   })
 }
 function replayCaption(): Director['caption'] {
   const { round, winner } = match!.state
   const f = FIGHTERS[config!.fighters[winner ?? 0]]
-  return { kicker: 'Replay', title: 'Round ' + round, detail: winner === null ? 'Draw' : f.name + ' \u00b7 ' + (finisher || 'Time up'), side: winner ?? 0, color: f.color }
+  const phone = ui.phones?.fight
+  const who = phone ? (winner === phone.side ? 'You' : 'Rival') : f.name
+  return { kicker: 'Replay', title: 'Round ' + round, detail: winner === null ? 'Draw' : who + ' \u00b7 ' + (finisher || 'Time up'), side: winner ?? 0, color: f.color }
 }
 function showResult() {
   const m = match!.state
-  const won = m.winner === 0
+  const phone = ui.phones?.fight
+  const side = phone?.side ?? 0
+  const won = m.winner === side
   flow = 'result'
   audio.setTimeScale(1)
   audio.setMusic(won ? 'victory' : 'defeat')
   audio.announce(won ? 'victory' : 'defeat')
   const info: ResultInfo = {
-    won, player: config!.fighters[0], rival: config!.fighters[1], score: [...m.wins], mode: current!.mode,
+    won, player: config!.fighters[side], rival: config!.fighters[1 - side],
+    score: [m.wins[side], m.wins[1 - side]], mode: phone ? 'versus' : current!.mode,
     ladder: ladder ? ladderResult(ladder, won) : null,
     stats: { ...stats },
   }
@@ -270,20 +301,22 @@ function showResult() {
 }
 
 function onEvent(e: GameEvent) {
+  const phone = ui.phones?.fight
+  const local = phone?.side ?? 0
   director.event(e)
   audio.event(e, match!.state)
   ui.event(e, match!.state)
   if (e.type === 'hit') {
     excitement = Math.min(1, excitement + 0.08 + e.damage / 120)
     if (e.final) finisher = FIGHTERS[config!.fighters[e.side]].moves[e.move].name
-    if (e.side === 0) {
+    if (e.side === local) {
       stats.damage += e.damage
       stats.bestCombo = Math.max(stats.bestCombo, e.combo)
       if (e.star) stats.stars++
     }
-    if (e.damage > 10) input.rumble(Math.min(1, e.damage / 30), 0.12)
+    if (e.damage > 10 && (!phone || e.side === local)) input.rumble(Math.min(1, e.damage / 30), 0.12)
   } else if (e.type === 'parry') {
-    if (e.side === 0) stats.parries++
+    if (e.side === local) stats.parries++
     excitement = Math.min(1, excitement + 0.2)
   } else if (e.type === 'ko') excitement = 1
   else if (e.type === 'roundIntro') {
@@ -332,6 +365,17 @@ function poseSide(i: number, dt: number) {
 const pending: GameEvent[] = []
 function step(raw: number) {
   ui.update(raw)
+  const phone = ui.phones?.fight
+  if (phone && (phone.paused || document.hidden)) {
+    if (!frozen) {
+      input.clear()
+      if (match) for (const side of [0, 1] as const) audio.event({ type: 'chargeCancel', side }, match.state)
+    }
+    frozen = true
+    audio.update(raw, 0)
+    return
+  }
+  if (frozen) { frozen = false; input.clear() }
   if (paused) { audio.update(raw, 0); stage.render(0); return }
   clock += raw
   if (cut && (cut.wait -= raw) <= 0) { const { go } = cut; cut = null; go() }
@@ -340,18 +384,31 @@ function step(raw: number) {
   const scale = director.update(raw, flow === 'match' || flow === 'ko' ? state : null)
   if (state && (flow === 'match' || flow === 'ko')) {
     const dt = raw * scale
-    accumulator = Math.min(accumulator + dt, 0.1)
-    // The round-end pose holds until the wipe has covered it.
-    while (scale > 0 && accumulator >= STEP && !(cut && state.phase === 'roundEnd' && state.phaseTime > 0.86)) {
-      accumulator -= STEP
-      match!.step(input.read(0), director.cameraYaw, config!.mode === 'versus' ? input.read(1) : undefined)
-      // Present the exact crossing before advancing the next tick, even
-      // when a long render frame has accumulated several simulation steps.
-      const events = match!.drain()
-      if (events.length) {
-        if (events.some(e => e.type === 'ko' || e.type === 'timeUp')) recordDecision(match!, current!.mode)
-        pending.push(...events)
-        if (events.some(e => e.type === 'hit' || e.type === 'block' || e.type === 'grab' || e.type === 'parry')) break
+    if (phone) {
+      const sync = phone.sync
+      // The last round has a second boundary (matchEnd) after roundEnd.
+      // Only play its replay once, after the final hash is confirmed.
+      if (sync.status === 'round' && decided()) sync.ready()
+      const played = phone.canPlay
+        ? sync.frame(raw, () => input.read(0), director.cameraYaw, scale, events => pending.push(...events))
+        : 0
+      const waitingRound = sync.status === 'round' && !decided()
+      stalled = played || !scale || cut || sync.status === 'finished' ? 0 : stalled + raw
+      ui.waiting(waitingRound ? !cut && state.phase === 'roundEnd' && replayed === sync.step : stalled >= .5)
+    } else {
+      accumulator = Math.min(accumulator + dt, 0.1)
+      // The round-end pose holds until the wipe has covered it.
+      while (scale > 0 && accumulator >= STEP && !(cut && state.phase === 'roundEnd' && state.phaseTime > 0.86)) {
+        accumulator -= STEP
+        match!.step(input.read(0), director.cameraYaw, config!.mode === 'versus' ? input.read(1) : undefined)
+        // Present the exact crossing before advancing the next tick, even
+        // when a long render frame has accumulated several simulation steps.
+        const events = match!.drain()
+        if (events.length) {
+          if (events.some(e => e.type === 'ko' || e.type === 'timeUp')) recordDecision(match!, current!.mode)
+          pending.push(...events)
+          if (events.some(e => e.type === 'hit' || e.type === 'block' || e.type === 'grab' || e.type === 'parry')) break
+        }
       }
     }
     const [a,b] = state.fighters
@@ -384,7 +441,11 @@ function step(raw: number) {
     stats.seconds += flow === 'match' ? dt : 0
     ui.hud(state, config!, raw)
     ui.subtitle(settings.captions ? audio.caption : null)
-    if (!cut && (flow === 'ko' ? (koTimer -= raw) <= 0 : state.phase === 'roundEnd' && state.phaseTime > 0.5 && !decided())) change(startReplay)
+    if (phone) {
+      const sync = phone.sync
+      if (!cut && sync.status === 'round' && !decided() && replayed !== sync.step) change(startReplay)
+      if (!cut && sync.status === 'finished' && (koTimer -= raw) <= 0) change(startReplay)
+    } else if (!cut && (flow === 'ko' ? (koTimer -= raw) <= 0 : state.phase === 'roundEnd' && state.phaseTime > 0.5 && !decided())) change(startReplay)
   } else if (flow === 'walkout' || flow === 'replay' || flow === 'victory') {
     ui.film(flow === 'replay' ? replayCaption() : director.caption, flow)
     if (director.done && !cut) {
@@ -407,12 +468,20 @@ addEventListener('resize', () => stage.resize())
 addEventListener('blur', () => input.clear())
 document.addEventListener('visibilitychange', () => {
   last = performance.now()
-  if (!document.hidden) return
+  ui.phones?.background(document.hidden)
+  if (!document.hidden || ui.phones?.fight) return
   input.clear()
   if (flow === 'match') ui.pause() // a call or another app must not cost a round
 })
 // The Android app asks here what its Back button should do.
-if (inApp) Object.assign(window, { rivalBack: () => ui.back(), rivalPause: () => { if (flow === 'match') ui.pause() } })
+if (inApp) Object.assign(window, {
+  rivalBack: () => ui.back(),
+  rivalPause: () => {
+    ui.phones?.background(true)
+    if (!ui.phones?.fight && flow === 'match') ui.pause()
+  },
+  rivalResume: () => ui.phones?.background(false),
+})
 
 /* ───────── boot ───────── */
 void (async () => {
@@ -440,5 +509,5 @@ void (async () => {
 
 // Automation hook: lets browser tests read state and fast-forward without real time.
 if (import.meta.env.DEV || location.hash === '#test') {
-  Object.assign(window, { __game: { get views() { return views }, get flow() { return flow }, get match() { return match?.state }, get config() { return config }, get arena() { return arena?.def.id }, stage, director, settings, begin, advance: (s: number) => { for (let t = 0; t < s; t += 1 / 60) step(1 / 60) }, name: FIGHTERS } })
+  Object.assign(window, { __game: { get phone() { return ui.phones?.fight }, get views() { return views }, get flow() { return flow }, get match() { return match?.state }, get config() { return config }, get arena() { return arena?.def.id }, stage, director, settings, begin, advance: (s: number) => { for (let t = 0; t < s; t += 1 / 60) step(1 / 60) }, name: FIGHTERS } })
 }

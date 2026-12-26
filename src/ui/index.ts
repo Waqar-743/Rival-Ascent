@@ -81,10 +81,13 @@ const head = (title: string, tag: string) => `<small>${tag}</small><h1>${title}<
 const row = (id: string, label: string, value: string | number) =>
   button(id, `${label}<b>‹ &nbsp; ${value} &nbsp; ›</b>`, 'row')
 const wrap = (i: number, n: number) => (i + n) % n
-export function createUI(root: HTMLElement, host: PhoneHost): UI {
+export function createUI(root: HTMLElement, host: PhoneHost): UI & { phones: ReturnType<typeof makePhones> | null; waiting(on: boolean): void } {
   const demo = import.meta.env.DEV && location.hash === '#phones'
-  const phones = inApp || demo ? makePhones(demo ? fakeLink() : createLink(window.rivalLink), host, draw) : null
-  if (phones) window.addEventListener('pagehide', phones.reset)
+  const phones = inApp || demo ? makePhones(demo ? fakeLink() : createLink(window.rivalLink), host, id => {
+    page = 'phones'
+    draw(id)
+  }, () => host.settings.reducedMotion) : null
+  if (phones) window.addEventListener('pagehide', () => phones.leave())
   const s = host.settings
   s.onScreen ??= true
   s.walk ??= 'stick'
@@ -109,6 +112,11 @@ export function createUI(root: HTMLElement, host: PhoneHost): UI {
   root.classList.add('ra')
   root.classList.toggle('finger', touchScreen || demo)
   root.innerHTML = sprite + '<main></main><aside role="status"></aside><address>Rotate for landscape</address>'
+  const notice = document.createElement('div')
+  notice.className = 'phoneNotice'
+  notice.setAttribute('role', 'status')
+  root.append(notice)
+  let waiting = false
   const main = root.querySelector('main')!,
     sub = root.querySelector('aside')!
   void loadObjectURL(challengers, 'image/webp')
@@ -234,6 +242,8 @@ export function createUI(root: HTMLElement, host: PhoneHost): UI {
           button('go', 'Fight', 'action')
         )
       case 'pause':
+        if (phones?.fight) return head('You paused', 'Two phones') +
+          button('resume', 'Resume', 'action') + button('leave', 'Leave', 'item')
         return (
           head('Paused', FIGHTERS[pair[0]].name + ' / ' + FIGHTERS[pair[1]].name) +
           ['Resume', 'Settings', 'Controls', 'Move list', 'Restart', 'Quit']
@@ -283,6 +293,13 @@ export function createUI(root: HTMLElement, host: PhoneHost): UI {
         const { won, mode, score, stats, ladder, player, rival } = result,
           mine = scores().find((x) => x.id === player)!,
           counts = countsForBoard(mode)
+        if (phones?.fight) {
+          return head(won ? 'Victory' : 'Defeat', 'Two phones') +
+            `<h2>You · ${FIGHTERS[player].name} &nbsp; ${score.join(' – ')} &nbsp; Rival · ${FIGHTERS[rival].name}</h2>` +
+            '<p>Two-phone fights do not count on the leaderboard.</p><p data-vote role="status"></p>' +
+            button('rematch', 'Rematch', 'action') + button('change', 'Change fighters', 'item') +
+            button('leave', 'Leave', 'item')
+        }
         return (
           head(
             mode === 'versus'
@@ -338,7 +355,7 @@ export function createUI(root: HTMLElement, host: PhoneHost): UI {
     }
     if (page === 'match') {
       if (hud) for (const node of main.querySelectorAll('.caption,.skip')) node.remove()
-      else hud = makeHud(main, host, () => act('pause'))
+      else hud = makeHud(main, host, () => act('pause'), phones?.fight?.side)
       return
     }
     if (page === 'layout') {
@@ -367,7 +384,10 @@ export function createUI(root: HTMLElement, host: PhoneHost): UI {
   }
   let thumbnails: Promise<void> | undefined
   function show(next: Screen) {
-    if (page === 'phones') phones?.reset()
+    if (page === 'phones' && !phones?.fight) phones?.reset()
+    waiting = false
+    notice.textContent = ''
+    root.classList.toggle('linked', !!phones?.fight)
     // The replay runs over the match page, so a thumb that rests on the stick is still there in the next round.
     const between = (screen === 'match' && next === 'film') || (screen === 'film' && next === 'match')
     paused = false
@@ -399,6 +419,11 @@ export function createUI(root: HTMLElement, host: PhoneHost): UI {
       page = 'phones'
       draw()
       return
+    }
+    if (phones?.fight) {
+      if (id === 'leave' || (id === 'back' && page === 'result')) return phones.leave()
+      if (id === 'rematch' || id === 'change') return phones.choose(id)
+      if (phones.fight.paused && page !== 'pause') return
     }
     if (id === 'enter') return host.enter()
     if (id === 'skip') return host.skip()
@@ -670,7 +695,8 @@ export function createUI(root: HTMLElement, host: PhoneHost): UI {
   window.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') pad = false }, true)
   let held = 0
   return {
-    show,
+    show, phones,
+    waiting(on) { waiting = on },
     back: goBack,
     pause() { if (page === 'match') act('pause') },
     inset,
@@ -722,10 +748,28 @@ export function createUI(root: HTMLElement, host: PhoneHost): UI {
         : kind === 'replay'
           ? '<small>Replay</small>'
           : kind === 'victory'
-            ? '<h1>Victory</h1>'
+            ? (phones?.fight && phones.fight.sync.match.state.winner !== phones.fight.side ? '<h1>Defeat</h1>' : '<h1>Victory</h1>')
             : ''
     },
     update() {
+      const fight = phones?.fight
+      if (fight) {
+        const line = fight.paused ? (page === 'pause' && fight.reason === 'You paused' ? '' : fight.reason)
+          : waiting ? 'Waiting for your rival' : ''
+        if (notice.textContent !== line) notice.textContent = line
+        if (page === 'result') {
+          const vote = main.querySelector<HTMLElement>('[data-vote]')!
+          const message = fight.vote ? 'Waiting for your rival' : fight.peerVote === 'rematch' ? 'Your rival wants a rematch'
+            : fight.peerVote === 'change' ? 'Your rival wants to change fighters' : ''
+          if (vote.textContent !== message) {
+            vote.textContent = message
+            if (fight.vote) {
+              for (const b of buttons()) if (b.dataset.id !== 'leave') b.disabled = true
+              focus('leave')
+            }
+          }
+        }
+      }
       if (page === 'phones') {
         const delay = main.querySelector('[data-delay]')
         if (delay && delay.textContent !== phones!.delay()) delay.textContent = phones!.delay()
