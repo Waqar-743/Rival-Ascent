@@ -64,8 +64,9 @@ function energy(f: F, n: number, events: GameEvent[]) {
 function edge(f: F, r: number) {
   const p = f.pos,
     v = f.vel,
-    d = length(p.x, p.z)
-  if (d <= r - 0.45) return
+    square = p.x * p.x + p.z * p.z
+  if (square <= (r - 0.45) * (r - 0.45)) return
+  const d = sqrt(square)
   const x = p.x / d,
     z = p.z / d,
     out = Math.max(0, x * v.x + z * v.z) * Math.min(1, (d - r + 0.45) * 0.23)
