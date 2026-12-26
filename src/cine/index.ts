@@ -612,7 +612,7 @@ export function createDirector(stage: Stage, deferMatchFrame = false): Director 
     shot(
       mid,
       1 + mid.y + 0.16 * freeze,
-      angle + sweep,
+      angle + cameraOffset + sweep,
       t < 2.96 || quiet ? 0.29 + 0.29 * freeze : 2.26,
       max((t < 2.96 || quiet ? 2.77 : 3.08) - 0.69 * freeze, (dist + 1.38 - 0.55 * freeze) / cam.aspect) +
         abs(sin(sweep)) * dist * 0.34,

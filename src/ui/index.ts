@@ -87,7 +87,9 @@ export function createUI(root: HTMLElement, host: PhoneHost): UI & { phones: Ret
     page = 'phones'
     draw(id)
   }, () => host.settings.reducedMotion) : null
-  if (phones) window.addEventListener('pagehide', () => phones.leave())
+  if (phones) window.addEventListener('pagehide', () => {
+    if (phones.fight || page === 'phones') phones.leave()
+  })
   const s = host.settings
   s.onScreen ??= true
   s.walk ??= 'stick'
@@ -422,8 +424,9 @@ export function createUI(root: HTMLElement, host: PhoneHost): UI & { phones: Ret
     }
     if (phones?.fight) {
       if (id === 'leave' || (id === 'back' && page === 'result')) return phones.leave()
+      // The other player can still open their menu to leave or hold a pause of their own.
+      if (phones.fight.paused && page !== 'pause' && id !== 'pause') return
       if (id === 'rematch' || id === 'change') return phones.choose(id)
-      if (phones.fight.paused && page !== 'pause') return
     }
     if (id === 'enter') return host.enter()
     if (id === 'skip') return host.skip()
@@ -722,7 +725,7 @@ export function createUI(root: HTMLElement, host: PhoneHost): UI & { phones: Ret
       if (sub.textContent !== line) sub.textContent = line
     },
     wipe() {
-      if (s.reducedMotion) return
+      if (phones?.fight?.sync.settings.reducedMotion ?? s.reducedMotion) return
       root.querySelector('.wipe')?.remove()
       const band = document.createElement('div')
       band.className = 'wipe'
@@ -744,7 +747,8 @@ export function createUI(root: HTMLElement, host: PhoneHost): UI & { phones: Ret
       el.classList.toggle('low', kind === 'replay')
       el.style.setProperty('--tone', c?.color || '#defa45')
       el.innerHTML = c
-        ? head(c.title, c.kicker) + '<div>' + c.detail + '</div>'
+        ? head(c.title, kind === 'walkout' && phones?.fight
+          ? (c.side === phones.fight.side ? 'You' : 'Rival') + ' · ' + c.kicker : c.kicker) + '<div>' + c.detail + '</div>'
         : kind === 'replay'
           ? '<small>Replay</small>'
           : kind === 'victory'
