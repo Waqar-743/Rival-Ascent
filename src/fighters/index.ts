@@ -152,10 +152,10 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     root.updateMatrixWorld(true)
   }
   const stanceBlend = .124
-  let switchingGuard = false
+  let switchingGuard = false, damping = 0
   let opponent: FighterView | undefined, reach = 0, retreat = 0, side = 0, part = ''
   function begin(key: string | number, clip: number | string, u: number, dt: number, state?: FighterState, other?: FighterState | null) {
-    reach = 0
+    reach = damping = 0
     if (last !== key) {
       age = last === '' ? 1 : 0
       capture(from)
@@ -168,13 +168,14 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     }
     clock += dt
     age += dt
-    if (state?.attack && other && opponent) anticipate(state, other, opponent, clip)
-    // Ease the recording into the tick on which damage is presented.
-    if (state?.attack && other && opponent && typeof clip === 'string') {
+    // Smooth the wind-up without delaying the strike.
+    if (state?.attack && other && opponent) {
+      anticipate(state, other, opponent, clip)
       const a = state.attack
-      const beat = blow(MOTIONS[a.clip as string], u).hit
-      const dt = (u - beat) * state.modeDuration - .004
-      u -= dt / state.modeDuration * ease(abs(dt), .087, 0)
+      const beat = typeof a.clip === 'string' ? blow(MOTIONS[a.clip], u).hit : a.hit
+      const time = (u - beat) * state.modeDuration - .004
+      damping = Math.exp(-dt * 40) * ease(-time, .104, .169)
+      if (typeof clip === 'string') u -= time / state.modeDuration * ease(abs(time), .087, 0)
     }
     sample(clip, u)
   }
@@ -222,6 +223,8 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     for (const {arm,leg} of sides) {
       leg.stabilize(dt)
       arm.stabilize(dt)
+      leg.smooth(damping * ease(point(leg.tip,v).y,sole+.026,sole+.14))
+      arm.smooth(damping)
     }
     root.updateMatrixWorld(true)
     for (const s of strips) s.update(dt)
@@ -641,12 +644,13 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Pr
     side = part === 'Arm' || m.kind === 'throw' || a.clip === 'twin-palms' || a.clip === 'dropkick' ? 0 : socket.endsWith('R') ? 1 : -1
     reach = weight * ease(abs(time), span, quick ? .069 : .105)
     retreat = .213 * ease(abs(time), .003, .058)
-    if (a.clip === 'twist-kick') retreat += .077 * ease(time, .042, .104)
+    if (a.clip === 'twist-kick' || a.clip === 'double-kick') retreat += .077 * ease(time, .042, .104)
     root.updateMatrix()
     inverse.copy(root.matrix).invert()
     const high = quick || m.kind === 'high'
     mark.copy(other.pos).applyMatrix4(inverse)
     mark.y += high ? 1.42 : a.clip === 'twin-palms' || joint ? 1.01 : 1.1
+    if (a.clip === 'rear-hook' && big) mark.y -= .035
     if (a.clip === 'lead-head-kick') mark.y += .07
     if (a.clip === 'front-kick') mark.y -= big ? .087 : .04
     if (a.clip === 'flying-side-kick' && ninja) mark.y += .082

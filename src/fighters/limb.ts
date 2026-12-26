@@ -99,6 +99,29 @@ export class Limb extends Chain {
     }
     this.previous.copy(E)
   }
+  private upperPose = new T.Quaternion()
+  private lowerPose = new T.Quaternion()
+  private tipPose = new T.Quaternion()
+  // Smooth in model space so a turn in the trunk doesn't get amplified
+  // at the end of the chain. A planted foot and the impact use zero lag.
+  smooth(weight: number) {
+    const { upper, lower, tip } = this
+    high.setFromRotationMatrix(upper.matrixWorld)
+    low.setFromRotationMatrix(lower.matrixWorld)
+    held.setFromRotationMatrix(tip.matrixWorld)
+    if (weight) {
+      high.slerp(this.upperPose,weight)
+      low.slerp(this.lowerPose,weight)
+      held.slerp(this.tipPose,weight)
+      upper.quaternion.setFromRotationMatrix(upper.parent!.matrixWorld).invert().multiply(high)
+      lower.quaternion.copy(high).invert().multiply(low)
+      tip.quaternion.copy(low).invert().multiply(held)
+      upper.updateMatrixWorld(true)
+    }
+    this.upperPose.copy(high)
+    this.lowerPose.copy(low)
+    this.tipPose.copy(held)
+  }
   /** Middle of the fist, or the ankle. */
   end(out: T.Vector3) {
     return this.grip ? out.copy(this.below).multiplyScalar(this.b).applyMatrix4(this.lower.matrixWorld) : point(this.tip, out)
