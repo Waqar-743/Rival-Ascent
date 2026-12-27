@@ -55,6 +55,9 @@ test('a slow spell cannot build up extra pictures to repay during recovery', () 
   assert.equal(second(pace, 25), 25)
   assert.equal(second(pace, 60), 30)
   assert.equal(second(pace, 90), 30)
+  let pictures = 0
+  for (let i = 0; i < 40; i++) if (pace.draw(i % 2 ? 2/60 : 1/60)) pictures++
+  assert.equal(pictures, 30)
 })
 
 test('only reduce pixels during a fight for sustained overload with room on the CPU', () => {

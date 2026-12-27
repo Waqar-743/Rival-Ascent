@@ -36,9 +36,9 @@ export class PhonePace {
     if (!this.limited) return true
     // Carry fractional refreshes, but never repay a stall with a burst.
     // 3 ms of timestamp jitter is less than half a refresh even at 120 Hz.
-    this.phase += dt
+    this.phase += Math.min(dt, 1 / 30)
     if (this.phase < 1 / 30 - .003) return false
-    this.phase = dt >= 1 / 30 ? 0 : this.phase - 1 / 30
+    this.phase -= 1 / 30
     return true
   }
 
