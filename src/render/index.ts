@@ -14,8 +14,9 @@ interface GameStage extends Stage {
 }
 
 export function createStage(canvas: HTMLCanvasElement): GameStage {
-  const renderer = new T.WebGLRenderer({ canvas, powerPreference: 'high-performance', antialias: false })
-  const gl = renderer.getContext()
+  const renderer = new T.WebGLRenderer({ canvas, powerPreference: 'high-performance', antialias: false, stencil: false, preserveDrawingBuffer: false })
+  const gl = renderer.getContext() as WebGL2RenderingContext
+  const unusedDepth = [gl.DEPTH_ATTACHMENT]
   const debug = gl.getExtension('WEBGL_debug_renderer_info')
   meter.gpu = gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER)
   const scene = new T.Scene(),
@@ -38,7 +39,7 @@ export function createStage(canvas: HTMLCanvasElement): GameStage {
   function copyDepth() {
     const { __webglMultisampledFramebuffer: from, __webglFramebuffer: to } = renderer.properties.get(target) as Record<string, WebGLFramebuffer>
     if (!target.samples || !from) return
-    const gl = renderer.getContext() as WebGL2RenderingContext, { width: w, height: h } = target
+    const { width: w, height: h } = target
     renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, from)
     renderer.state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, to)
     gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.DEPTH_BUFFER_BIT, gl.NEAREST)
@@ -87,8 +88,50 @@ export function createStage(canvas: HTMLCanvasElement): GameStage {
   }
   const shrink = step('frame', 'gl_FragColor=vec4(soft(0.,1.),1.);'),
     halo = step('small', 'vec3 g=soft(1.6,7.),h=soft(3.6,30.);gl_FragColor=vec4(sqrt((g*g+h*h)*.5),1.);')
+  // Keep a single scene colour space so a hit doesn't switch every
+  // material to a different program. One colour tap in ordinary play.
+  // Only films and impacts sample neighbouring pixels. Keep coordinates
+  // and depth high precision, with half precision for bounded colours.
+  const simple = new T.Mesh(sheet, new T.ShaderMaterial({
+    uniforms: u, vertexShader, depthTest: false, depthWrite: false,
+    fragmentShader: `
+ varying vec2 v;
+ uniform sampler2D frame;
+ uniform highp sampler2D depth;
+ uniform vec4 lens;
+ uniform vec2 pixel;
+ uniform mediump vec4 grade;
+ uniform mediump float blur;
+ void main(){
+   vec2 p=v-.5;
+   if(abs(p.y)>.5-.122*clamp(grade.x,0.,1.)){gl_FragColor=vec4(0.,0.,0.,1.);return;}
+   mediump vec3 c=texture2D(frame,v).rgb;
+   float r=0.;
+   if(lens.w>0. && lens.z>0.){
+     float z=lens.x*lens.y/(lens.y-texture2D(depth,v).x*(lens.y-lens.x));
+     r=min(4.,abs(1.-lens.z/z)*lens.w*10.);
+   }
+   if(r>.2 || blur>0.){
+     vec2 d=pixel*r, b=p*blur*.14;
+     mediump vec3 soft=texture2D(frame,v+d-b*.25).rgb
+       +texture2D(frame,v+vec2(-d.x,d.y)-b*.6).rgb
+       +texture2D(frame,v-vec2(0.,d.y)-b).rgb;
+     c=mix(c,soft/3.,max(.75*step(.001,blur),min(.8,r)));
+   }
+   c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,max(0.,1.03+grade.z));
+   gl_FragColor=vec4(mix(c,vec3(1.),grade.w),1.);
+   #include <colorspace_fragment>
+   gl_FragColor.rgb*=1.-grade.y;
+ }`,
+  }))
+  simple.frustumCulled = false
   /** From the drawn scene to the finished picture on the screen, or in `to`. */
   function finish(to: T.WebGLRenderTarget | null) {
+    if (lite) {
+      renderer.setRenderTarget(to)
+      renderer.render(simple, camera)
+      return
+    }
     const low = !to && stage.quality === 'low'
     u.budget.value = low ? 2 : !to && stage.quality === 'medium' ? 1 : 0
     if (!low || fx.aperture || fx.radialBlur) {
@@ -131,7 +174,7 @@ export function createStage(canvas: HTMLCanvasElement): GameStage {
       renderer.readRenderTargetPixels(probe, 2, 2, 1, 1, pixel)
       return pixel[1] > 100
     }
-    smooth = [4, 2, 0].find(comesOut) ?? -1
+    smooth = (lite ? [0] : [4, 2, 0]).find(comesOut) ?? -1
     chain = smooth >= 0
     if (smooth > 0) {
       renderer.setRenderTarget(target)
@@ -228,7 +271,7 @@ export function createStage(canvas: HTMLCanvasElement): GameStage {
     scene.userData.emergency = rung === 0
     camera.aspect = w / h
     camera.updateProjectionMatrix()
-    const samples = Math.max(0, Math.min(smooth, q === 'low' || (auto && rung === 2) ? 0 : q === 'medium' ? 2 : 4))
+    const samples = Math.max(0, Math.min(smooth, lite || q === 'low' || (auto && rung === 2) ? 0 : q === 'medium' ? 2 : 4))
     if (target.samples !== samples) {
       target.dispose()
       target.samples = samples
@@ -263,7 +306,9 @@ export function createStage(canvas: HTMLCanvasElement): GameStage {
     resize,
     setQuality(q) {
       auto = q === 'auto'
-      scene.userData.lite = lite = q === 'high' ? 0 : hardware
+      const next = q === 'high' ? 0 : hardware
+      if (lite !== next) tried = false
+      scene.userData.lite = lite = next
       rung = q === 'low' ? 1 : q === 'high' ? 5 : auto ? settled() : 4
       stage.quality = steps[rung][0]
       pace = new Pace()
@@ -324,6 +369,9 @@ export function createStage(canvas: HTMLCanvasElement): GameStage {
       renderer.setRenderTarget(post ? page : null)
       renderer.render(scene, camera)
       if (post) {
+        // Discard depth while the offscreen FBO is still bound, before
+        // a tile renderer has to write it out. Never discard film depth.
+        if (lite && !fx.aperture) gl.invalidateFramebuffer(gl.FRAMEBUFFER, unusedDepth)
         if (fx.aperture && page === target) copyDepth()
         u.frame.value = page.texture
         u.depth.value = page.depthTexture
