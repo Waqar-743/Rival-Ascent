@@ -116,7 +116,11 @@ public final class MainActivity extends Activity {
 
         @Override
         public void onPageCommitVisible(WebView view, String url) {
-            if (BuildConfig.DEBUG && view == web) mark("first content, hardware=" + view.isHardwareAccelerated());
+            if (view != web) return;
+            // The launch colour covers startup. From here the opaque, full-window
+            // WebView covers it completely, including during a page reload.
+            getWindow().setBackgroundDrawable(null);
+            if (BuildConfig.DEBUG) mark("first content, hardware=" + view.isHardwareAccelerated());
         }
 
         @Override
