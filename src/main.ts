@@ -324,9 +324,9 @@ function onEvent(e: GameEvent) {
 let last = performance.now()
 function frame(now: number) {
   requestAnimationFrame(frame)
-  const raw = Math.min(0.1, Math.max(0, (now - last) / 1000))
+  const raw = Math.max(0, (now - last) / 1000)
   last = now
-  step(raw)
+  step(Math.min(raw, .1), raw)
 }
 // A presentation clock survives the terminal rules state and the wipe.
 // Finish the actual attack and land airborne fighters before changing stance.
@@ -357,7 +357,7 @@ function poseSide(i: number, dt: number) {
 }
 
 const pending: GameEvent[] = []
-function step(raw: number) {
+function step(raw: number, wall = raw) {
   ui.update(raw)
   const phone = ui.phones?.fight
   if (phone && (phone.paused || document.hidden)) {
@@ -386,9 +386,13 @@ function step(raw: number) {
       if (sync.status === 'round' && decided()) sync.ready()
       if (phone.canPlay) sync.frame(raw, () => input.read(0), director.cameraYaw, scale, events => pending.push(...events))
     } else {
-      accumulator = Math.min(accumulator + dt, 0.1)
+      // Camera and cloth use bounded deltas. Rules keep elapsed foreground
+      // time, including ticks deferred to show a contact at its exact pose.
+      // Limit catch-up after a debugger stop or a long OS interruption.
+      accumulator = Math.min(.5, accumulator + Math.min(wall, .5) * scale)
+      let budget = 12
       // The round-end pose holds until the wipe has covered it.
-      while (scale > 0 && accumulator >= STEP && !(cut && state.phase === 'roundEnd' && state.phaseTime > 0.86)) {
+      while (scale > 0 && budget-- > 0 && accumulator + 1e-10 >= STEP && !(cut && state.phase === 'roundEnd' && state.phaseTime > 0.86)) {
         accumulator -= STEP
         match!.step(input.read(0), director.cameraYaw, config!.mode === 'versus' ? input.read(1) : undefined)
         // Present the exact crossing before advancing the next tick, even
@@ -451,7 +455,7 @@ function step(raw: number) {
   audio.setTimeScale(scale)
   audio.setListener(p.x, p.z, director.cameraYaw)
   audio.update(raw, excitement)
-  stage.render(raw)
+  stage.render(wall)
 }
 
 addEventListener('resize', () => stage.resize())
