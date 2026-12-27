@@ -159,7 +159,7 @@ export function effects(stage: Stage) {
   // ------------------------------------------------------------- everyday contact
   function dust(o: Vec3, count: number) {
     const big = count > 10,
-      n = big ? 7 : count > 4 ? 2 : 1
+      n = big ? (stage.scene.userData.emergency ? 2 : stage.quality === 'low' ? 4 : 7) : count > 4 ? 2 : 1
     for (let i = 0; i < n; i++) {
       const t = random() * tau,
         s = shade(spawn('dust', o, big ? 0.62 + 0.5 * random() : 0.34 + 0.2 * random(), big ? 0.95 : 0.6), powder[0], powder[1], powder[2], big ? 0.42 : 0.3)
@@ -169,7 +169,7 @@ export function effects(stage: Stage) {
       s.v.set(cos(t), 0, sin(t)).multiplyScalar(big ? 1.1 : 0.35)
       s.grow = 0.9
     }
-    if (big)
+    if (big && !stage.scene.userData.emergency)
       for (let i = 0; i < 6; i++) {
         const s = fling(shade(spawn('rock', o, 0.008 + 0.014 * random(), 0.7), soil[0], soil[1], soil[2]), 1.5, 1.3)
         s.p.y = 0.03
@@ -183,9 +183,11 @@ export function effects(stage: Stage) {
     }
   }
   function sparks(o: Vec3, n: number, hue: Hue, speed: number, heat = 1.5, size = 0.016, life = 0.42) {
+    if (stage.scene.userData.emergency) n = Math.ceil(n / 2)
     for (let i = 0; i < n; i++) fling(spawn('spark', o, size * (0.6 + 0.8 * random()), life * (0.45 + 0.8 * random()), hue, heat), speed, speed * 0.18)
   }
   function smoke(o: Vec3, n: number, r: number, g: number, b: number, a: number, size: number, life: number, speed: number, rise = 0.3) {
+    if (stage.quality === 'low') n = Math.ceil(n / (stage.scene.userData.emergency ? 3 : 2))
     for (let i = 0; i < n; i++) {
       const s = shade(fling(spawn('smoke', o, size * (0.7 + 0.6 * random()), life * (0.7 + 0.6 * random())), speed, rise), r, g, b, a)
       s.grow = 1.5

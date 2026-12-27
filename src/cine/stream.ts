@@ -152,16 +152,11 @@ void main(){
       i = Math.floor(a),
       j = loop ? (i + 1) % n : Math.min(n - 1, i + 1)
     turn = n > 1 ? a - i : 0
-    const put = (f: number) => {
-      const u = x + f * w
-      return [(u % W) + 0.75, y + h * Math.floor(u / W) + 0.75]
-    }
-    const p = put(i),
-      q = n > 1 ? put(j) : p
-    x0 = p[0] / W
-    y0 = p[1] / table.height
-    x1 = q[0] / W
-    y1 = q[1] / table.height
+    const p = x + i * w, q = n > 1 ? x + j * w : p
+    x0 = ((p % W) + .75) / W
+    y0 = (y + h * Math.floor(p / W) + .75) / table.height
+    x1 = ((q % W) + .75) / W
+    y1 = (y + h * Math.floor(q / W) + .75) / table.height
     w0 = (w - 1.5) / W
     h0 = (h - 1.5) / table.height
   }

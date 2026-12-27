@@ -2,7 +2,7 @@ import * as T from 'three'
 import type { ArenaId, ArenaView, Stage } from '../contract'
 import { ARENAS, FIGHTER_ORDER } from '../data'
 import { backdrop } from './backdrop'
-import { crowd, shadows } from './crowd'
+import { crowd, seat, shadows } from './crowd'
 import { contacts, floor } from './floor'
 import { environment, has, pack, picture } from './pack'
 import { props } from './props'
@@ -47,10 +47,13 @@ export async function loadArena(id: ArenaId, stage: Stage, smallTextures = false
   const view = backdrop(sky, data, { clock: time, cheer: energy }, set.sky)
   const folk = crowd(people, info, time, energy, set.cast, rnd, places)
   const setPieces = atlas ? props(atlas, data, time) : null
+  const pools = new Array<{ x: number; z: number; r: number }>(places.length)
+  for (let i = 0; i < places.length; i++) pools[seat(i, places.length)] = { x: places[i].x, z: places[i].z, r: .34 }
   const shade = shadows(info, [
-    ...places.map(({ x, z }) => ({ x, z, r: 0.34 })),
     ...(info.pieces ?? []).flatMap((p) => (p.foot && p.spots ? p.spots.map(([x, , z, , s = 1]) => ({ x, z, r: p.foot![0] * s, tall: p.foot![1] * s })) : [])),
+    ...pools,
   ])
+  const fixedShade = shade.count - places.length
   group.userData.light = info
   group.add(view, floor(ground, relief, info, time, feet, { ...set.floor, uniforms: { cheer: energy, ...set.floor?.uniforms } }), folk, shade, sun, sun.target)
   if (setPieces) group.add(setPieces.group)
@@ -58,6 +61,8 @@ export async function loadArena(id: ArenaId, stage: Stage, smallTextures = false
   const small = group.children.filter((o): o is T.InstancedMesh => o.name === 'Drift' && o instanceof T.InstancedMesh)
   const full = small.map((m) => m.count)
 
+  const shafts = group.getObjectByName('Shafts')
+  let skipShadow = false
   let motion = 0,
     thrust = 0,
     surge = 0
@@ -87,20 +92,28 @@ export async function loadArena(id: ArenaId, stage: Stage, smallTextures = false
       thrust += (surge - thrust) * (1 - Math.exp(-dt * 6))
       time.value = motion
       energy.value = calm ? 0.1 : excitement
-      small.forEach((m, i) => {
-        m.visible = !calm
-        m.count = stage.quality === 'low' ? Math.ceil(full[i] * 0.4) : full[i]
-      })
+      const emergency = scene.userData.emergency
+      folk.count = emergency ? Math.ceil(places.length / 2) : places.length
+      shade.count = fixedShade + folk.count
+      if (shafts) shafts.visible = !emergency
+      for (let i = 0; i < small.length; i++) {
+        small[i].visible = !calm && !emergency
+        small[i].count = stage.quality === 'low' ? Math.ceil(full[i] * .4) : full[i]
+      }
       animate?.(motion, step, energy.value, calm ? 0 : thrust)
       camera.getWorldDirection(direction)
       if (found) anchor.divideScalar(found)
       else anchor.copy(camera.position).addScaledVector(direction, Math.min(8, Math.max(2, (camera.position.y - 0.85) / Math.max(0.1, -direction.y))))
       anchor.y = 0
-      const size = stage.quality === 'low' ? 512 : stage.quality === 'medium' ? 1024 : 2048
+      // Retain the last projected shadow between updates. Contact patches
+      // still follow both feet on every frame. Keep the same PCF program.
+      shadow.autoUpdate = !emergency
+      shadow.needsUpdate = !emergency || !skipShadow || !shadow.map
+      skipShadow = emergency && shadow.needsUpdate
+      const size = emergency ? 384 : stage.quality === 'low' ? 512 : stage.quality === 'medium' ? 1024 : 2048
       if (shadow.mapSize.x !== size) {
         shadow.mapSize.set(size, size)
-        shadow.map?.dispose()
-        shadow.map = null
+        shadow.needsUpdate = true // Three resizes the existing target on this pass
       }
       // Whole shadow texels only, so edges never crawl.
       anchor.multiplyScalar(size / 12).round().multiplyScalar(12 / size)

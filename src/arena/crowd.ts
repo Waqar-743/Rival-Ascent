@@ -4,6 +4,10 @@ import { ambient, edge, soften, type Light } from './pack'
 
 const PEOPLE = 20,
   POSES = 4
+// Store alternate neighbours in the second half. Drawing just the first
+// half still fills every stand, and the same order works for their shade.
+export const seat = (i: number, total: number) => (i >> 1) + (i % 2) * Math.ceil(total / 2)
+
 /** Real-looking spectators: photographed people in four poses, always turned to the lens and moved in the shader. */
 export function crowd(map: T.Texture, info: Light, time: T.IUniform<number>, energy: T.IUniform<number>, cast: number[], rnd: () => number, places: { x: number; y: number; z: number }[]) {
   const quad = new T.PlaneGeometry(0.88, 2.35)
@@ -54,12 +58,13 @@ void main(){
     let k = cast[Math.floor(rnd() * cast.length)]
     if (k === last) k = cast[(cast.indexOf(k) + 1 + Math.floor(rnd() * (cast.length - 1))) % cast.length]
     last = k
-    who.set([k, rnd(), rnd(), rnd()], i * 4)
+    const j = seat(i, places.length)
+    who.set([k, rnd(), rnd(), rnd()], j * 4)
     n.set(-at.x, 2.5, -at.z).normalize()
     const c = ambient(info.amb, n.x, n.y, n.z),
       direct = 0.18 + 0.82 * Math.max(0, n.dot(sun))
-    tint.set([0, 1, 2].map((j) => ((c.toArray()[j] + info.esun[j] * direct) / Math.PI) * (0.9 + 0.2 * rnd())), i * 3)
-    mesh.setMatrixAt(i, m.makeTranslation(at.x, at.y, at.z))
+    tint.set([0, 1, 2].map((j) => ((c.toArray()[j] + info.esun[j] * direct) / Math.PI) * (0.9 + 0.2 * rnd())), j * 3)
+    mesh.setMatrixAt(j, m.makeTranslation(at.x, at.y, at.z))
   })
   quad.setAttribute('who', new T.InstancedBufferAttribute(who, 4))
   quad.setAttribute('lit', new T.InstancedBufferAttribute(tint, 3))
