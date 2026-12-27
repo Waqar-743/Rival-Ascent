@@ -10,29 +10,33 @@ const unit = Math.PI / 32768
 const finite = (x: number) => Number.isFinite(x) ? x : 0
 
 // Round once. Both the sender and the receiver play the decoded bytes.
-export function pack(input: Intent, yaw: number) {
-  const view = new DataView(new ArrayBuffer(stride))
+export function pack(input: Intent, yaw: number, out: Uint8Array = new Uint8Array(stride)) {
   const x = Math.min(1, Math.max(-1, finite(input.x)))
   const y = Math.min(1, Math.max(-1, finite(input.y)))
   const scale = 127 / Math.max(1, length(x, y))
-  view.setInt8(0, Math.round(x * scale))
-  view.setInt8(1, Math.round(y * scale))
-  view.setInt16(2, Math.round((finite(yaw) % (2 * Math.PI)) / unit))
+  out[0] = Math.round(x * scale)
+  out[1] = Math.round(y * scale)
+  const angle = Math.round((finite(yaw) % (2 * Math.PI)) / unit)
+  out[2] = angle >> 8
+  out[3] = angle
   let bits = 0
   for (let i = 0; i < buttons.length; i++) if (input[buttons[i]]) bits |= 1 << i
-  view.setUint16(4, bits)
-  return new Uint8Array(view.buffer)
+  out[4] = bits >> 8
+  out[5] = bits
+  return out
 }
 
-export function unpack(bytes: Uint8Array) {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length)
-  const x = view.getInt8(0), y = view.getInt8(1), bits = view.getUint16(4)
+// Sign extend the two axes and the big-endian camera angle.
+const signed = (byte: number) => byte << 24 >> 24
+export function unpack(bytes: Uint8Array, out = { input: neutral(), yaw: 0 }) {
+  const x = signed(bytes[0]), y = signed(bytes[1]), bits = bytes[4] << 8 | bytes[5]
   const scale = Math.max(127, length(x, y))
-  const input = neutral()
+  const { input } = out
   input.x = x / scale
   input.y = y / scale
   for (let i = 0; i < buttons.length; i++) input[buttons[i]] = !!(bits & (1 << i))
-  return { input, yaw: view.getInt16(2) * unit }
+  out.yaw = (signed(bytes[2]) * 256 + bytes[3]) * unit
+  return out
 }
 
 export const blank = pack(neutral(), 0)
@@ -52,7 +56,8 @@ export function packet(seed: number, step: number, last: number, peer: number, l
   return bytes
 }
 
-export function receive(bytes: Uint8Array, seed: number, step: number, sampled: number, remote: Map<number, Uint8Array>) {
+export function receive(bytes: Uint8Array, seed: number, step: number, sampled: number,
+                        remote: Map<number, Uint8Array>, spare?: Uint8Array[]) {
   if (!(bytes instanceof Uint8Array) || bytes[0] !== tag || bytes.length <= header || bytes.length > 512) return 0
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length)
   const peer = view.getUint32(5), lead = bytes[9], count = bytes[10]
@@ -67,7 +72,10 @@ export function receive(bytes: Uint8Array, seed: number, step: number, sampled: 
   }
   for (let i = 0; i < count && last - i > step; i++) {
     const at = header + i * stride
-    if (!remote.has(last - i)) remote.set(last - i, bytes.slice(at, at + stride))
+    if (remote.has(last - i)) continue
+    const sample = spare?.pop() ?? new Uint8Array(stride)
+    for (let j = 0; j < stride; j++) sample[j] = bytes[at + j]
+    remote.set(last - i, sample)
   }
   return peer
 }

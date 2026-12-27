@@ -18,6 +18,14 @@ function random(seed: number) {
 test('compact samples round both players equally and reject malformed or stale datagrams', () => {
   const i = { ...neutral(), x: 0.78, y: -0.67, guard: true, kickReleased: true, low: true }
   const bytes = pack(i, -2.456)
+  const reused = pack(neutral(), 0)
+  assert.equal(pack(i, -2.456, reused), reused)
+  assert.deepEqual(reused, bytes)
+  assert.deepEqual([...pack({ ...neutral(), x: -1, kickReleased: true, sprint: true }, -Math.PI / 2)],
+    [129, 0, 192, 0, 1, 1])
+  const decoded = unpack(reused)
+  assert.equal(unpack(pack(neutral(), 0), decoded), decoded)
+  assert.deepEqual(decoded, { input: neutral(), yaw: 0 })
   const { input, yaw } = unpack(bytes)
   assert.ok(Math.hypot(input.x, input.y) <= 1.00000001)
   assert.ok(Math.abs(input.x - 0.76) < 0.01 && Math.abs(yaw + 2.456) < 0.0001)
@@ -195,7 +203,7 @@ test('host repairs a changed health value and divergent round boundaries', () =>
   run(2, 'late')
 })
 
-function hotspot(options: Hotspot, hz: [number, number], hiccup = 0, recover = false) {
+function hotspot(options: Hotspot, hz: [number, number], hiccup = 0, recover = false, hitchEvery = 0) {
   const network = fakeHotspot(options)
   // The lobby ping predates the load of the fight and any radio batching.
   const settings = fightSettings({ ...config, roundSeconds: 60 }, 14, false, false)
@@ -213,8 +221,11 @@ function hotspot(options: Hotspot, hz: [number, number], hiccup = 0, recover = f
   for (let ms = network.advance(); ms <= duration; ms = network.advance()) {
     if (recover && ms === 12000) options.batch = 0
     for (const side of [0, 1]) {
-      if (Math.floor(ms * hz[side] / 1000) === Math.floor((ms - 1) * hz[side] / 1000)) continue
-      if (side === 1 && ms >= 10000 && ms < 10000 + hiccup) continue
+      const after = side === 1 && hitchEvery && ms > hitchEvery ? (ms - 1) % hitchEvery + 1 : 0
+      // Resume immediately at the end of a 40 ms gap, even between vsyncs.
+      if (after && after < hiccup) continue
+      if ((!after || after !== hiccup) && Math.floor(ms * hz[side] / 1000) === Math.floor((ms - 1) * hz[side] / 1000)) continue
+      if (side === 1 && !hitchEvery && ms >= 10000 && ms < 10000 + hiccup) continue
       const p = players[side]
       const steps = p.frame((ms - previous[side]) / 1000, () => {
         const punch = ms >= 4001 && !pressed[side]
@@ -246,9 +257,25 @@ function hotspot(options: Hotspot, hz: [number, number], hiccup = 0, recover = f
     assert.equal(p.diagnostics.rttMs, options.rtt)
   }
   const delay = players.map(p => p.diagnostics.delayMs)
-  console.log({ ...options, hz, hiccup, speed, reaction, freeze, comparisons, delay })
-  return { speed, freeze, reaction, delay, peak }
+  const stalls = players.map(p => p.diagnostics.stalls)
+  console.log({ ...options, hz, hiccup, hitchEvery, speedPercent: +(100 * speed).toFixed(2), stalls,
+    reaction, freeze, comparisons, delayMs: delay, peakDelayMs: peak })
+  return { speed, stalls, freeze, reaction, delay, peak }
 }
+
+test('a 30 Hz picture or a recurring 40 ms hitch keeps the 60 Hz peer at speed', () => {
+  for (const hz of [[60, 60], [60, 30], [30, 60]] as [number, number][]) {
+    const normal = hotspot({ rtt: 14 }, hz)
+    assert.ok(normal.speed >= .999 && normal.speed <= 1.001)
+    assert.deepEqual(normal.peak, [50, 50])
+    assert.deepEqual(normal.stalls, [0, 0])
+  }
+  const rough = hotspot({ rtt: 14 }, [60, 60], 40, false, 1000)
+  assert.equal(rough.freeze, 40)
+  assert.ok(rough.speed >= .998 && rough.speed <= 1.001)
+  assert.deepEqual(rough.peak, [50, 50])
+  assert.deepEqual(rough.stalls, [0, 0])
+})
 
 test('hotspot clock survives batched delivery, asymmetric displays and missed frames', () => {
   const normal = hotspot({ rtt: 14, dropFast: 240 }, [45, 60])

@@ -44,6 +44,11 @@ export class Lockstep {
   step = 0
   private local = new Map<number, Uint8Array>()
   private remote = new Map<number, Uint8Array>()
+  // The simulation consumes both intents synchronously. Keep the encoded
+  // history for repairs and recycle a sample only after it ages out.
+  private own = unpack(blank)
+  private other = unpack(blank)
+  private spare: Uint8Array[] = []
   private peer = 0
   private budget = 0
   private resend = 0
@@ -92,7 +97,7 @@ export class Lockstep {
 
   fast(bytes: Uint8Array) {
     if (!this.active) return
-    this.peer = Math.max(this.peer, receive(bytes, this.settings.config.seed, this.step, this.sampled, this.remote))
+    this.peer = Math.max(this.peer, receive(bytes, this.settings.config.seed, this.step, this.sampled, this.remote, this.spare))
   }
 
   private send(type: string, step: number, fields: object = {}) {
@@ -100,11 +105,17 @@ export class Lockstep {
   }
 
   private play(match: Simulation, n: number) {
-    const own = unpack(this.local.get(n)!)
-    const other = unpack(this.remote.get(n)!)
+    const own = unpack(this.local.get(n)!, this.own)
+    const other = unpack(this.remote.get(n)!, this.other)
     const a = this.side ? other : own, b = this.side ? own : other
     match.step(a.input, a.yaw, b.input, b.yaw)
     return match.drain()
+  }
+
+  private expire(samples: Map<number, Uint8Array>, n: number) {
+    const sample = samples.get(n)
+    if (sample && sample !== blank) this.spare.push(sample)
+    samples.delete(n)
   }
 
   // Only the host changes the shared target. Increasing it queues more real
@@ -155,19 +166,21 @@ export class Lockstep {
       const n = this.step + 1
       if (!this.remote.has(n)) break
       this.budget--
-      while (this.sampled < n + this.delay) this.local.set(++this.sampled, pack(read(), yaw))
+      while (this.sampled < n + this.delay) this.local.set(++this.sampled, pack(read(), yaw, this.spare.pop()))
       this.step = n
       const events = this.play(this.match, n)
       played++
-      this.local.delete(n - history)
-      this.remote.delete(n - history)
-      this.checks.delete(n - history)
-      const end = events.some(e => e.type === 'roundEnd' || e.type === 'matchEnd')
+      if (n >= history) {
+        this.expire(this.local, n - history)
+        this.expire(this.remote, n - history)
+        this.checks.delete(n - history)
+      }
+      const end = events.length > 0 && events.some(e => e.type === 'roundEnd' || e.type === 'matchEnd')
       if (end) this.stopped = n
       if (end || n % 120 === 0) this.checkpoint(n)
       this.compare(n)
       onStep?.(events)
-      if (events.some(e => e.type === 'hit' || e.type === 'block' || e.type === 'grab' || e.type === 'parry')) break
+      if (events.length && events.some(e => e.type === 'hit' || e.type === 'block' || e.type === 'grab' || e.type === 'parry')) break
     }
     if (this.stopped) this.budget = 0
     this.measure(elapsed, played, speed > 0 && this.budget >= 1 && !this.remote.has(this.step + 1))
