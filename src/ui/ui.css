@@ -457,6 +457,9 @@
   position: absolute;
   inset: 0;
 }
+.avatar i {
+  display: none;
+}
 .bars {
   flex: 1;
   min-width: 0;
@@ -615,9 +618,16 @@
   background: #69ea61;
 }
 .charge u {
+  width: 100%;
+  background: none;
+  inset-block: -28%;
+}
+.charge u::before {
+  content: '';
+  display: block;
+  height: 100%;
   width: 4px;
   background: white;
-  inset-block: -28%;
   box-shadow: 0 0 0 1px black;
 }
 .green strong {
@@ -839,7 +849,7 @@
 .cpu .charge div {
   height: 0.44em;
 }
-.cpu .charge u {
+.cpu .charge u::before {
   width: 2px;
 }
 .ra .s0 .call.star {

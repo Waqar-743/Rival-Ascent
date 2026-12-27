@@ -4,6 +4,7 @@ import { FIGHTERS } from '../data'
 import { face, icon } from './art'
 import { createControls } from './controls'
 import { touchScreen as touch } from '../device'
+import { meter as picture } from '../render/meter'
 type Tip = 'star' | 'guard' | 'special'
 const seen = new Set<Tip>()
 try {
@@ -20,6 +21,8 @@ function remember(key: Tip) {
 export function makeHud(el: HTMLElement, host: UIHost, pause: () => void, local?: Side) {
   // Input slot zero always belongs to this device. Simulation sides stay in host order.
   const mine = local ?? 0, linked = local !== undefined
+  let lite = picture.lite >= 1
+  el.parentElement?.classList.toggle('lite', lite)
   el.innerHTML = `<div class="clock"></div><button class="pauseBtn" aria-label="Pause">${icon('pause')}</button><div class="announce" role="status"></div><div class="hint"></div><div class="touch"></div>`
   const get = (q: string) => el.querySelector<HTMLElement>(q)!
   const clock = get('.clock'),
@@ -94,7 +97,7 @@ export function makeHud(el: HTMLElement, host: UIHost, pause: () => void, local?
     const labelText = linked ? (i === mine ? 'You' : 'Rival') : i ? (c.mode === 'versus' ? 'P2' : 'CPU') : 'P1'
     if (i && c.mode !== 'versus') box.classList.add('cpu')
     box.style.setProperty('--tone', f.color)
-    box.innerHTML = `<div class="strip"><div class="avatar">${face(f.id)}<svg viewBox="0 0 100 100"><path d="M5 52A45 45 0 0 0 95 52" pathLength="100" fill="none" stroke="#fff9db" stroke-width="7"/></svg></div>
+    box.innerHTML = `<div class="strip"><div class="avatar">${face(f.id)}<svg viewBox="0 0 100 100"><path d="M5 52A45 45 0 0 0 95 52" pathLength="100" fill="none" stroke="#fff9db" stroke-width="7"/></svg><i></i></div>
  <div class="bars"><div class="name">${f.name} <small>${labelText}</small><b></b></div><div class="hp"><i></i><i></i></div><div class="energy"><i></i></div><em>Special ready</em></div></div>
  <div class="combo"></div><div class="call"></div><div class="charge" hidden><strong></strong><div><i style="left:${STAR_MIN * 100}%;width:${(STAR_MAX - STAR_MIN) * 100}%"></i><u></u></div></div>`
     el.append(box)
@@ -103,6 +106,7 @@ export function makeHud(el: HTMLElement, host: UIHost, pause: () => void, local?
       trail = q('.hp i'),
       energy = q('.energy i'),
       arc = q('path'),
+      stamina = q('.avatar i'),
       pips = q('b'),
       meter = q('.charge'),
       mark = q('u'),
@@ -111,50 +115,61 @@ export function makeHud(el: HTMLElement, host: UIHost, pause: () => void, local?
       call = q('.call')
     // the buttons of this player, if they are on the screen
     const pads = controls!.panels[mine ? 1 - i : i]
+    const kick = pads?.querySelector<HTMLElement>('.kick')
+    const special = pads?.querySelector<HTMLElement>('.special')
     let h = -1,
       en = -1,
       st = -1,
       w = -1,
       ch = -1,
-      star = false
+      star = false,
+      falling = false
     return {
       combo,
       call,
-      tick(m: MatchState) {
+      tick(m: MatchState, changed: boolean) {
         const a = m.fighters[i]
         if (w !== m.wins[i]) {
           w = m.wins[i]
           pips.innerHTML = '<i></i>'.repeat(w) + '<i class="empty"></i>'.repeat(Math.max(0, c.target - w))
         }
         if (h !== a.hp) {
-          trail.style.transition = h < a.hp ? 'none' : 'transform .4s .22s'
+          if (falling !== (h > a.hp)) {
+            falling = h > a.hp
+            trail.style.transition = falling ? 'transform .4s .22s' : 'none'
+          }
+          if ((h <= 22 && h >= 0) !== (a.hp <= 22)) box.classList.toggle('danger', a.hp <= 22)
           h = a.hp
           trail.style.transform = hp.style.transform = 'scaleX(' + h / 100 + ')'
-          box.classList.toggle('danger', h <= 22)
         }
-        if (en !== a.energy) {
+        if (changed || en !== a.energy) {
+          if ((en >= 100) !== (a.energy >= 100)) {
+            box.classList.toggle('ready', a.energy >= 100)
+            pads?.classList.toggle('charged', a.energy >= 100)
+          }
           en = a.energy
           energy.style.transform = 'scaleX(' + en / 100 + ')'
-          box.classList.toggle('ready', en >= 100)
-          pads?.style.setProperty('--energy', en + '%')
-          pads?.classList.toggle('charged', en >= 100)
+          if (!lite) special?.style.setProperty('--energy', en + '%')
         }
-        if (st !== Math.round(a.stamina)) {
+        if (changed || st !== Math.round(a.stamina)) {
           st = Math.round(a.stamina)
-          arc.setAttribute('stroke-dasharray', st + ' 100')
+          if (lite) stamina.style.transform = 'scaleX(' + st / 100 + ')'
+          else arc.setAttribute('stroke-dasharray', st + ' 100')
         }
-        if (ch !== a.charge) {
+        if (changed || ch !== a.charge) {
+          if ((ch < 0) !== (a.charge < 0)) {
+            meter.hidden = a.charge < 0
+            pads?.classList.toggle('charging', a.charge >= 0)
+          }
           ch = a.charge
-          if (meter.hidden !== ch < 0) meter.hidden = ch < 0
           if (ch >= 0) {
-            mark.style.left = ch * 100 + '%'
+            mark.style.transform = 'translateX(' + ch * 100 + '%)'
             const green = ch >= STAR_MIN && ch <= STAR_MAX
             const msg = green ? 'Release!' : ch > STAR_MAX ? 'Late' : 'Charge'
             if (label.textContent !== msg) label.textContent = msg
             if (meter.classList.contains('green') !== green) meter.classList.toggle('green', green)
+            if (!lite) kick?.style.setProperty('--power', ch * 100 + '%')
           }
-          pads?.style.setProperty('--power', Math.max(ch, 0) * 100 + '%')
-          pads?.classList.toggle('charging', ch >= 0)
         }
         if (a.attack?.star && !star) {
           flash(call, 'Star strike!')
@@ -164,26 +179,37 @@ export function makeHud(el: HTMLElement, host: UIHost, pause: () => void, local?
       },
     }
   }
+  const flashes = new Map<HTMLElement, Animation>()
   function flash(node: HTMLElement, msg: string) {
     if (node === announce) {
       quietUntil = performance.now() + 1100
       dismiss()
     }
     node.classList.toggle('star', msg === 'Star strike!')
-    node.textContent = msg
-    node.getAnimations().forEach((a) => a.cancel())
-    node.animate(
+    if (node.textContent !== msg) node.textContent = msg
+    flashes.get(node)?.cancel()
+    const flash = node.animate(
       [
         { opacity: 1, scale: host.settings.reducedMotion ? '1' : '1.18' },
         { opacity: 1, scale: '1', offset: 0.16 },
         { opacity: 1, offset: 0.72 },
         { opacity: 0 },
       ],
-      { duration: 1100, fill: 'forwards' },
+      { duration: 1100 },
     )
+    flashes.set(node, flash)
+    flash.onfinish = () => {
+      if (flashes.get(node) !== flash) return
+      flashes.delete(node)
+      node.textContent = ''
+    }
   }
   return {
-    dispose() { controls?.dispose() },
+    dispose() {
+      for (const animation of flashes.values()) animation.cancel()
+      flashes.clear()
+      controls?.dispose()
+    },
     get ended() {
       return ended
     },
@@ -195,13 +221,18 @@ export function makeHud(el: HTMLElement, host: UIHost, pause: () => void, local?
         sides = [side(0, c), side(1, c)]
         training = c.mode === 'training'
       }
-      const n = Math.ceil(m.clock)
+      const n = training ? 0 : Math.ceil(m.clock)
       if (n !== time) {
         time = n
         clock.textContent = training ? '–' : String(n)
       }
-      sides[0].tick(m)
-      sides[1].tick(m)
+      const changed = lite !== (picture.lite >= 1)
+      if (changed) {
+        lite = !lite
+        el.parentElement?.classList.toggle('lite', lite)
+      }
+      sides[0].tick(m, changed)
+      sides[1].tick(m, changed)
       if (!training && m.fighters[mine].energy >= 100) specialReady = true
       if (current || seen.size < 3) teach(m, c)
     },

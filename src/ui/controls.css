@@ -42,6 +42,23 @@
 .act.kick:before{opacity:0;background:conic-gradient(#0000 calc(var(--power,0%) - 5%),#fff 0 var(--power,0%),#0000 0),conic-gradient(#3b3d49 var(--start),#38dd55 0 var(--end),#3b3d49 0)}
 .charging .act.kick:before{opacity:1}
 
+/* The bars above the fighters already show exact energy and kick timing. */
+.ra.lite .match :is(.act,.stick,.stick i,.dpad em){
+ opacity:1;filter:none;box-shadow:none;outline:.05em solid #161820
+}
+.ra.lite .match .act{background:var(--c);animation:none}
+.ra.lite .match .act:before,.ra.lite .match .avatar svg{display:none}
+.ra.lite .match .act.pressed,.ra.lite .match .charging .kick{outline:.07em solid var(--paper)}
+.ra.lite .match .stick,.ra.lite .match .dpad em{background:#292c38eb}
+.ra.lite .match .stick i{background:#ed5539}
+.ra.lite .match .locked .stick i,
+.ra.lite .match .dpad[data-way*=u] .up,.ra.lite .match .dpad[data-way*=d] .down,
+.ra.lite .match .dpad[data-way*=l] .left,.ra.lite .match .dpad[data-way*=r] .right{background:var(--lime)}
+.ra.lite .match .avatar i{
+ display:block;position:absolute;bottom:0;left:0;right:0;height:.25em;background:#fff9db;transform-origin:left
+}
+.ra.lite .match :is(.strip,.clock,.pauseBtn,.combo,.call,.announce,.charge){clip-path:none}
+
 /* ── stick ── */
 .ra .stick{
  display:grid;grid-template:100%/100%;place-items:center;border:0;border-radius:50%;touch-action:none;pointer-events:auto;

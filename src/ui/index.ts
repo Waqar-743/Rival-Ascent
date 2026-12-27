@@ -156,11 +156,12 @@ export function createUI(root: HTMLElement, host: PhoneHost): UI & { phones: Ret
     page: Page = screen,
     paused = false,
     result: ResultInfo,
-    filmKey = '',
     focusId = '',
     pad = false
   let pair: [FighterId, FighterId] = [choice.player, choice.rival]
   let hud: ReturnType<typeof makeHud> | undefined
+  let previousCaption: Parameters<UI['film']>[0] | undefined
+  let previousKind = ''
   let bench: ReturnType<typeof makeBench> | undefined
   let slots: Slots = []
   let editing = 0
@@ -376,7 +377,7 @@ export function createUI(root: HTMLElement, host: PhoneHost): UI & { phones: Ret
       return
     }
     if (page === 'film') {
-      filmKey = ''
+      previousCaption = undefined
       if (!hud) main.innerHTML = ''
       main.insertAdjacentHTML('beforeend', '<div class="caption"></div>' + button('skip', 'Skip ›', 'skip'))
       return
@@ -740,7 +741,6 @@ export function createUI(root: HTMLElement, host: PhoneHost): UI & { phones: Ret
     },
     hud(m, c, dt) {
       pair = c.fighters
-      if (phones?.fight) updateNotice()
       if (!paused) hud?.tick(m, c, dt)
     },
     event(e) {
@@ -765,9 +765,12 @@ export function createUI(root: HTMLElement, host: PhoneHost): UI & { phones: Ret
     },
     film(c, kind) {
       if (page !== 'film') return
-      const k = kind + JSON.stringify(c)
-      if (k === filmKey) return
-      filmKey = k
+      if (previousCaption !== undefined && previousKind === kind &&
+          previousCaption?.title === c?.title && previousCaption?.detail === c?.detail &&
+          previousCaption?.side === c?.side && previousCaption?.color === c?.color &&
+          previousCaption?.kicker === c?.kicker) return
+      previousCaption = c && { ...c }
+      previousKind = kind
       const el = main.querySelector<HTMLElement>('.caption')!
       el.classList.toggle('right', c?.side === 1 && kind !== 'replay')
       el.classList.toggle('low', kind === 'replay')
