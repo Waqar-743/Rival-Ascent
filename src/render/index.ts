@@ -1,5 +1,6 @@
 ﻿import * as T from 'three'
 import type { Stage } from '../contract'
+import { measured } from '../assets'
 import { touchScreen } from '../device'
 import { steps, Pace } from './pace'
 
@@ -40,6 +41,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     grade: { value: new T.Vector4() },
     blur: { value: 0 },
     seed: { value: 0 },
+    budget: { value: 0 },
   }
   const vertexShader = 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}'
   const sheet = new T.PlaneGeometry(2, 2)
@@ -70,10 +72,16 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     halo = step('small', 'vec3 g=soft(1.6,7.),h=soft(3.6,30.);gl_FragColor=vec4(sqrt((g*g+h*h)*.5),1.);')
   /** From the drawn scene to the finished picture on the screen, or in `to`. */
   function finish(to: T.WebGLRenderTarget | null) {
-    renderer.setRenderTarget(copy)
-    renderer.render(shrink, camera)
-    renderer.setRenderTarget(glow)
-    renderer.render(halo, camera)
+    const low = !to && stage.quality === 'low'
+    u.budget.value = low ? 2 : !to && stage.quality === 'medium' ? 1 : 0
+    if (!low || fx.aperture || fx.radialBlur) {
+      renderer.setRenderTarget(copy)
+      renderer.render(shrink, camera)
+    }
+    if (!low) {
+      renderer.setRenderTarget(glow)
+      renderer.render(halo, camera)
+    }
     renderer.setRenderTarget(to)
     renderer.render(quad, camera)
   }
@@ -85,6 +93,11 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     tried = false
   function tryOut() {
     tried = true
+    // The probe needs the actual formats and sample count, not a full-size frame.
+    target.setSize(64, 64)
+    copy.setSize(16, 16)
+    glow.setSize(8, 8)
+    u.pixel.value.set(1 / 64, 1 / 64)
     // the card stands at a quarter of the depth
     const card = new T.Mesh(sheet, new T.ShaderMaterial({ depthFunc: T.AlwaysDepth, vertexShader: vertexShader.replace('0.,1.)', '-.5,1.)'), fragmentShader: 'void main(){gl_FragColor=vec4(1.);}' })),
       ruler = new T.Mesh(sheet, new T.ShaderMaterial({ uniforms: { depth: u.depth }, depthTest: false, vertexShader, fragmentShader: 'varying vec2 v;uniform sampler2D depth;void main(){gl_FragColor=vec4(texture2D(depth,v).x);}' })),
@@ -129,7 +142,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
  uniform sampler2D frame,small,depth,glow;
  uniform vec2 pixel;
  uniform vec4 lens,grade;
- uniform float blur,seed;
+ uniform float blur,seed,budget;
  void main(){
  vec2 p=v-.5;
  if(abs(p.y)>.5-.122*clamp(grade.x,0.,1.)){gl_FragColor=vec4(0.,0.,0.,1.);return;}
@@ -143,21 +156,25 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
  if(coc>.35||blur>0.){
  // ten wide taps, each from a copy as coarse as the gap to the next one: creamy, no dots
  float lod=max(0.,log2(coc*.7+.001)-2.);
+ float taps=budget>1.5?3.:budget>.5?6.:10.;
  for(int i=1;i<=10;i++){
- float t=float(i)*.1;
+ if(float(i)>taps)break;
+ float t=float(i)/taps;
  vec2 d=vec2(cos(24.*t),sin(24.*t))*sqrt(t)*coc*pixel;
  b+=textureLod(small,v+d-p*t*blur*.14,lod).rgb;
  }
- c=mix(c,b*.1,coc>.35?min(1.,.5+coc*.3):.87);
- }else{
+ c=mix(c,b/taps,coc>.35?min(1.,.5+coc*.3):.87);
+ }else if(budget<1.5){
  // crisp like a good lens: sharpen by local contrast, never past the neighbours' range
  vec3 n=textureLod(frame,v+vec2(0.,pixel.y),0.).rgb,s=textureLod(frame,v-vec2(0.,pixel.y),0.).rgb,e=textureLod(frame,v+vec2(pixel.x,0.),0.).rgb,w=textureLod(frame,v-vec2(pixel.x,0.),0.).rgb;
  float lo=min(c.g,min(min(n.g,s.g),min(e.g,w.g))),hi=max(c.g,max(max(n.g,s.g),max(e.g,w.g)));
  float k=-.13*sqrt(clamp(min(lo,1.-hi)/max(hi,.001),0.,1.));
  c=(c+(n+s+e+w)*k)/(1.+4.*k);
  }
+ if(budget<1.5){
  vec3 g=texture2D(glow,v).rgb;
  c+=g*g*.1;
+ }
  c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,max(0.,1.03+grade.z));
  c=max(c*1.02+.012*sqrt(max(c,0.)),0.)*(1.-.36*dot(p,p));
  gl_FragColor=vec4(mix(c,vec3(1.),grade.w),1.);
@@ -220,33 +237,48 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       pace = new Pace()
       resize()
     },
-    /** Compile every material for both the direct and the post-processed path. */
     async warm() {
-      // a body also has a see-through version for when it stands in front of the lens
-      const spare: T.Mesh[] = []
-      scene.traverse((o) => { if (o.userData.spare) spare.push(o as T.Mesh) })
-      const swap = () => { for (const o of spare) [o.material, o.userData.spare] = [o.userData.spare, o.material] }
-      for (let pass = 0; pass < 2; pass++) {
-        for (const t of [null, target]) {
-          renderer.setRenderTarget(t)
-          const done = renderer.compileAsync(scene, camera)
-          renderer.setRenderTarget(null)
-          await done
-        }
-        swap()
-      }
-      // Draw once with nothing hidden, behind the loading screen, so effects never upload mid-fight.
-      const hidden: T.Object3D[] = []
-      scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true } })
-      for (let pass = 0; pass < 2; pass++) {
-        for (const t of [target, null]) {
-          renderer.setRenderTarget(t)
-          renderer.render(scene, camera)
-        }
-        swap()
-      }
-      for (const o of hidden) o.visible = false
       if (!tried) tryOut()
+      const start = performance.now()
+      // Use one output colour space for the whole session, including on
+      // automatic changes. Compile the alternate costume shader in the same
+      // traversal without drawing a second fighter or a second scene.
+      const bodies: T.Mesh[] = [], hidden: T.Object3D[] = []
+      scene.traverse(o => { if (o.userData.spare) bodies.push(o as T.Mesh) })
+      const fight = bodies.length > 1
+      const page = chain ? target : null
+      const subjects = new T.Group()
+      if (!fight) scene.traverseVisible(o => { if (o instanceof T.Mesh) subjects.children.push(o) })
+      const original = bodies.map(o => o.material)
+      let done: Promise<unknown>
+      try {
+        if (fight) for (const o of bodies) o.material = [o.material as T.Material, o.userData.spare]
+        renderer.setRenderTarget(page)
+        done = renderer.compileAsync(fight ? scene : subjects, camera, scene)
+      } finally {
+        bodies.forEach((o, i) => { o.material = original[i] })
+        renderer.setRenderTarget(null)
+      }
+      await done
+      measured('compile', start)
+      const upload = performance.now()
+      // Prime geometry, textures and depth programs once behind the loader.
+      // Scissor the scene, leaving the shadow pass alone.
+      try {
+        if (fight) scene.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true } })
+        if (page) {
+          page.scissorTest = true
+          page.scissor.set(0, 0, 1, 1)
+        }
+        renderer.setRenderTarget(page)
+        renderer.render(scene, camera)
+      } finally {
+        if (page) page.scissorTest = false
+        renderer.setRenderTarget(null)
+        for (const o of hidden) o.visible = false
+      }
+      measured('warm-draw', upload)
+      pace.restart()
     },
     render(dt) {
       if (lost) return
@@ -260,14 +292,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
         }
       }
       renderer.info.reset()
-      const post = chain && (
-        stage.quality !== 'low' ||
-        fx.aperture ||
-        fx.letterbox ||
-        fx.fade ||
-        fx.flash ||
-        fx.radialBlur ||
-        fx.saturation)
+      const post = chain
       const page = fx.aperture && target.samples && !depthCopies ? plain : target
       renderer.setRenderTarget(post ? page : null)
       renderer.render(scene, camera)
@@ -293,6 +318,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     plain.dispose()
     copy.dispose()
     glow.dispose()
+    tried = false
     resize()
     void Promise.resolve(stage.restored?.()).finally(() => (lost = false))
   })
