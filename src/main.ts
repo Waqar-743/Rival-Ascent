@@ -404,7 +404,7 @@ function step(raw: number, wall = raw) {
       // The last round has a second boundary (matchEnd) after roundEnd.
       // Only play its replay once, after the final hash is confirmed.
       if (sync.status === 'round' && decided()) sync.ready()
-      if (phone.canPlay) sync.frame(raw, () => input.read(0), director.cameraYaw, scale, events => pending.push(...events))
+      if (phone.canPlay) sync.frame(wall, () => input.read(0), director.cameraYaw, scale, events => pending.push(...events))
     } else {
       // Camera and cloth use bounded deltas. Rules keep elapsed foreground
       // time, including ticks deferred to show a contact at its exact pose.
