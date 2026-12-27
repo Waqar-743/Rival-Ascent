@@ -18,7 +18,7 @@ test('sustained overload reaches emergency quality quickly, including long frame
   for (const dt of [1/20, 1/30, .25]) {
     const pace = new Pace()
     let rung = 2
-    for (let i = 0; i < 14; i++) rung = pace.sample(rung, dt)
+    for (let i = 0; i < 20; i++) rung = pace.sample(rung, dt)
     assert.equal(rung, 0)
     for (let i = 0; i < 3500; i++) rung = pace.sample(rung, 1/60)
     assert.equal(rung, 0)
@@ -28,4 +28,14 @@ test('sustained overload reaches emergency quality quickly, including long frame
 test('one long frame does not cause a quality change', () => {
   const pace = new Pace()
   for (let i = 0; i < 240; i++) assert.equal(pace.sample(4, i === 60 ? .27 : 1/60), 4)
+})
+
+test('a phone at 45 fps keeps the sharp low step, one at 30 fps gets the emergency step', () => {
+  for (const [fps, want] of [[45, 1], [30, 0]]) {
+    const pace = new Pace()
+    let rung = 2, lowest = rung
+    for (let i = 0; i < fps * 60; i++) lowest = Math.min(lowest, rung = pace.sample(rung, 1 / fps))
+    assert.equal(lowest, want)
+    assert.equal(rung, want)
+  }
 })

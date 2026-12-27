@@ -16,10 +16,11 @@ export class Pace {
     if (!(dt > 0)) return rung
     // Integrate missed time instead of counting late callbacks. Alternating
     // one and two refreshes on a 90 Hz display is a healthy 60 fps.
-    const high = steps[rung][0] === 'high'
+    // The blurry emergency step is only for phones below 40 fps.
+    const high = steps[rung][0] === 'high', last = rung === 1
     this.frames++
-    this.late = Math.max(0, this.late + Math.min(dt, .060) - (high ? .0176 : .019))
-    this.steady = this.late < .005 ? this.steady + Math.min(dt, .019) : Math.max(0, this.steady - .12)
+    this.late = Math.max(0, this.late + Math.min(dt, .060) - (high ? .0176 : last ? .025 : .019))
+    this.steady = this.late < .005 && (!last || dt < .0225) ? this.steady + Math.min(dt, .019) : Math.max(0, this.steady - .12)
     if (this.frames >= 5 && this.late > .090 && rung > 0) {
       this.failures[rung]++
       this.restart()
