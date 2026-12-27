@@ -151,6 +151,13 @@ to keep playing and either picks **Change fighters**, both return to the lobby.
 
 Run `gradlew :app:peerTest` in the Android folder for the local UDP loopback test.
 
+To check packet timing on a debug build, run `adb logcat -s RivalWifi` during a fight.
+Compare five-second samples with battery saver on and off, then swap which phone shares
+the hotspot. `longestMs` is the longest gap between input packets at the socket.
+`bursts` counts gaps of at least 40 ms followed by another packet within 2 ms.
+Bursts can come from the radio or a busy phone. A held [low-latency Wi-Fi lock](https://developer.android.com/reference/android/net/wifi/WifiManager#WIFI_MODE_FULL_LOW_LATENCY)
+only takes effect on a foreground phone connected to an access point with its screen on.
+
 Building it needs Java 17 or newer and the Android SDK:
 
 ```sh

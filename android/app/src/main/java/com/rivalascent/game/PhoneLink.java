@@ -9,6 +9,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Base64;
+import android.util.Log;
 import android.webkit.WebView;
 
 import androidx.webkit.JavaScriptReplyProxy;
@@ -120,6 +121,8 @@ final class PhoneLink {
         private WifiManager.WifiLock lock;
         private boolean connected;
         private long brokenSince, checkRadio;
+        private long lastInput, reportAt, previousGap, longestGap;
+        private int inputs, bursts;
 
         Session(JavaScriptReplyProxy reply, String command) {
             this.reply = reply;
@@ -138,13 +141,39 @@ final class PhoneLink {
         }
 
         @Override public void data(boolean fast, byte[] bytes) {
-            checkRadio = SystemClock.elapsedRealtime() + 3000;
+            long now = SystemClock.elapsedRealtime();
+            checkRadio = now + 3000;
+            if (BuildConfig.DEBUG && fast) measureArrival(now);
             if (fast && binary) {
                 ui.post(() -> { if (active == this) reply.postMessage(bytes); });
                 return;
             }
             event(fast ? "F" + Base64.encodeToString(bytes, Base64.NO_WRAP)
                        : "S" + new String(bytes, StandardCharsets.UTF_8));
+        }
+
+        // Measure at the socket, before WebView scheduling. A gap followed by
+        // back-to-back inputs can indicate radio batching or a busy receiver.
+        private void measureArrival(long now) {
+            long gap = now - lastInput;
+            if (lastInput == 0 || gap >= 1000) {
+                reportAt = now + 5000;
+                inputs = bursts = 0;
+                previousGap = longestGap = 0;
+            } else {
+                if (previousGap >= 40 && gap <= 2) bursts++;
+                previousGap = gap;
+                longestGap = Math.max(longestGap, gap);
+            }
+            lastInput = now;
+            inputs++;
+            if (now >= reportAt) {
+                Log.d("RivalWifi", "lock=" + (lock != null && lock.isHeld()) + " inputs=" + inputs
+                        + " longestMs=" + longestGap + " bursts=" + bursts);
+                inputs = bursts = 0;
+                longestGap = 0;
+                reportAt = now + 5000;
+            }
         }
 
         @Override public void send(SocketAddress to, byte[] bytes) throws IOException {
@@ -344,7 +373,7 @@ final class PhoneLink {
                         : new Peer(BuildConfig.VERSION_CODE, host ? null : route.gateway, this, SystemClock.elapsedRealtime());
                 if (peer == null) return;
                 boolean asleep = false;
-                latency(true);
+                latency(!background);
                 while (!peer.finished()) {
                     long now = SystemClock.elapsedRealtime();
                     if (stop || overflow) {
