@@ -80,7 +80,10 @@ async function setArena(id: ArenaId, mine: number) {
   const small = compact(), key = id + small
   preparing++
   const next = await places.get(key, () => loadArena(id, stage, small)).finally(() => preparing--)
-  if (mine !== ticket) return false
+  if (mine !== ticket) {
+    if (!preparing) places.keep([activePlace])
+    return false
+  }
   arena?.group.removeFromParent()
   activePlace = key
   arena = next
@@ -96,7 +99,10 @@ async function setFighters(ids: FighterId[], mine: number) {
   preparing++
   const next = await Promise.all(ids.map((id, i) => fighters.get(keys[i], () =>
     loadFighter(id, { variant: i > 0 && ids[0] === id ? 1 : 0, small })))).finally(() => preparing--)
-  if (mine !== ticket) return false
+  if (mine !== ticket) {
+    if (!preparing) fighters.keep(activeFighters, 2)
+    return false
+  }
   for (const v of views) v.root.removeFromParent()
   activeFighters = keys
   views = next
@@ -121,6 +127,9 @@ const ui = createUI(document.getElementById('ui')!, {
     audio.setMusic('select')
     const mine = ++ticket
     void guard(async () => {
+      // Skip crossed tiles when a thumb slides over the roster.
+      await new Promise(resolve => setTimeout(resolve, 50))
+      if (mine !== ticket) return
       if (views.length !== 1 || views[0].id !== id) if (!(await setFighters([id], mine))) return
       director.startSelect(views[0])
       audio.announce('name', id)
@@ -130,6 +139,8 @@ const ui = createUI(document.getElementById('ui')!, {
     if (flow !== 'menu') return
     const mine = ++ticket
     void guard(async () => {
+      await new Promise(resolve => setTimeout(resolve, 50))
+      if (mine !== ticket) return
       if (!(await setArena(id, mine))) return
       if (views[0]) (director.startArena ?? director.startTitle).call(director, views[0], arena!)
     })
@@ -161,8 +172,12 @@ const ui = createUI(document.getElementById('ui')!, {
   },
 })
 
+let appliedQuality: Settings['quality'] | undefined
 function applySettings() {
-  stage.setQuality(settings.quality)
+  if (settings.quality !== appliedQuality) {
+    appliedQuality = settings.quality
+    stage.setQuality(appliedQuality)
+  }
   Object.assign(audio.volumes, { master: settings.master, music: settings.music, sfx: settings.sfx, voice: settings.voice })
   input.scheme = settings.scheme
   director.shakeScale = settings.shake
