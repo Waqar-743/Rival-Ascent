@@ -13,6 +13,14 @@
       html, body { margin: 0; height: 100%; background: #16241c; overflow: hidden; overscroll-behavior: none; }
       #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
       #ui { position: fixed; inset: 0; }
+      #ui:empty { display: grid; place-content: center; background: #232730; }
+      #ui:empty::before { content: 'RIVAL ASCENT'; color: white; font: italic 900 clamp(24px, 7vw, 56px) sans-serif; letter-spacing: -.04em; }
+      #ui:empty::after, #ui .loading progress + small::after {
+        content: ''; display: block; margin-top: .5em; height: 3px; background: #e1f522;
+        animation: loading-pulse .85s ease-in-out alternate infinite;
+      }
+      @keyframes loading-pulse { from { opacity: .25; } to { opacity: 1; } }
+      @media (prefers-reduced-motion: reduce) { #ui:empty::after, #ui .loading progress + small::after { animation: none; } }
     </style>
   </head>
   <body>
