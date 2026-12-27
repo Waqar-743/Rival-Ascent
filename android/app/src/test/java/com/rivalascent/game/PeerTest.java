@@ -5,6 +5,7 @@ import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.SocketAddress;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -46,6 +47,15 @@ public final class PeerTest {
     }
 
     public static void main(String[] args) throws Exception {
+        try (End h = new End(10400, null); End old = new End(10400, h)) {
+            old.peer.tick(0);
+            byte[] hello = old.packets.remove(0);
+            ByteBuffer.wrap(hello).putInt(4, 10400); // original app-only version
+            old.deliver(h, hello, 1);
+            check(h.events.contains("Wversion"));
+            byte[] reply = h.packets.remove(0);
+            check(reply[24] == 5 && ByteBuffer.wrap(reply).getInt(4) != 10400);
+        }
         try (End h = new End(1, null); End j = new End(1, h); End outsider = new End(2, h)) {
             outsider.peer.tick(0);
             outsider.flush(h, 1);

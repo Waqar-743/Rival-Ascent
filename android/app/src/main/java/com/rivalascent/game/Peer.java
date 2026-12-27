@@ -17,6 +17,8 @@ final class Peer {
     }
 
     private static final int MAGIC = 0x52413301;
+    // Preserve the handshake so peers with the old input format see VERSION.
+    private static final int INPUT_PROTOCOL = 1;
     private static final int HELLO = 1, OFFER = 2, CONFIRM = 3, ACCEPT = 4, VERSION = 5,
             PING = 6, PONG = 7, FAST = 8, MORE = 9, LAST = 10, ACK = 11, BYE = 12;
     // magic, app version, guest nonce, host token, kind, sequence
@@ -36,7 +38,7 @@ final class Peer {
     private final ByteArrayOutputStream partial = new ByteArrayOutputStream();
 
     Peer(int version, SocketAddress gateway, Output output, long now) {
-        this.version = version;
+        this.version = (INPUT_PROTOCOL << 24) | version;
         peer = gateway;
         host = gateway == null;
         out = output;
