@@ -44,7 +44,7 @@ export async function loadArena(id: ArenaId, stage: Stage, smallTextures = false
   shadow.radius = 1.6
 
   const places = audience(set, rnd)
-  const view = backdrop(sky, data, { clock: time, cheer: energy }, set.sky)
+  const view = backdrop(sky, data, { clock: time, cheer: energy }, set.sky, smallTextures)
   const folk = crowd(people, info, time, energy, set.cast, rnd, places)
   const setPieces = atlas ? props(atlas, data, time) : null
   const pools = new Array<{ x: number; z: number; r: number }>(places.length)

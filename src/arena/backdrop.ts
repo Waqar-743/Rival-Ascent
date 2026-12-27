@@ -59,21 +59,26 @@ function walls(far: Uint16Array, w: number, h: number) {
   return out.map(Math.exp)
 }
 /** The panorama on that ground and those walls: close trees slide past far hills. */
-export function backdrop(sky: T.Texture, p: Pack, uniforms: Record<string, T.IUniform>, extra = '') {
+export function backdrop(sky: T.Texture, p: Pack, uniforms: Record<string, T.IUniform>, extra = '', small = false) {
   const [w, h] = p.info.grid,
     far = new Uint16Array(slice(p, p.info.depthAt, w * h * 2)),
     first = 5
-  const rows = h - first + 3,
-    at = new Float32Array((w + 1) * rows * 3),
-    uv = new Float32Array((w + 1) * rows * 2),
+  // Retain the near-ground rows and all three cap rings. Above the horizon,
+  // two-degree intervals suffice for the smaller panorama.
+  const stride = small ? 2 : 1, columns = w / stride
+  const rings = Array.from({ length: h - first + 3 }, (_, i) => i + first)
+    .filter(j => !small || j < 16 || j >= h - 1 || j % 2 === 0)
+  const rows = rings.length,
+    at = new Float32Array((columns + 1) * rows * 3),
+    uv = new Float32Array((columns + 1) * rows * 2),
     index: number[] = [],
     wall = walls(far, w, h)
   for (let j = 0; j < rows; j++) {
-    const row = Math.min(h - 1, j + first),
-      cap = j + first - (h - 1),
+    const row = Math.min(h - 1, rings[j]),
+      cap = rings[j] - (h - 1),
       e = cap > 0 ? EL1 + ((Math.PI / 2 - EL1) * cap) / 3 : EL0 + ((EL1 - EL0) * row) / (h - 1)
-    for (let i = 0; i <= w; i++) {
-      const k = j * (w + 1) + i,
+    for (let i = 0; i <= w; i += stride) {
+      const k = j * (columns + 1) + i / stride,
         a = ((i / w) * 2 - 1) * Math.PI,
         reach = e < 0 ? Math.min(wall[i % w], EYE / Math.tan(-e)) : wall[i % w],
         d = cap > 0 ? 150 : reach / Math.cos(e)
@@ -83,7 +88,7 @@ export function backdrop(sky: T.Texture, p: Pack, uniforms: Record<string, T.IUn
       at[k * 3 + 2] = -Math.cos(a) * Math.cos(e) * d
       uv[k * 2] = i / w
       uv[k * 2 + 1] = cap > 0 ? 0.9995 : row / (h - 1)
-      if (i < w && j < rows - 1) index.push(k, k + 1, k + w + 2, k, k + w + 2, k + w + 1)
+      if (i < w && j < rows - 1) index.push(k, k + 1, k + columns + 2, k, k + columns + 2, k + columns + 1)
     }
   }
   const g = new T.BufferGeometry()
