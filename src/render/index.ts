@@ -1,5 +1,7 @@
 ﻿import * as T from 'three'
-import type { Quality, Stage } from '../contract'
+import type { Stage } from '../contract'
+import { touchScreen } from '../device'
+import { steps, Pace } from './pace'
 
 export function createStage(canvas: HTMLCanvasElement): Stage {
   const renderer = new T.WebGLRenderer({ canvas, powerPreference: 'high-performance', antialias: false })
@@ -167,22 +169,17 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     }),
   )
   quad.frustumCulled = false
-  // Automatic quality walks up and down these steps: look and picture width in pixels (for 16:9; other shapes get as many
-  // pixels). A step that failed twice is left alone. The last one is for sharp phone screens and big monitors.
-  const steps: [Quality, number][] = [['low', 864], ['medium', 992], ['medium', 1120], ['medium', 1280], ['high', 1920], ['high', 2400]]
-  const home = 3
+  const home = touchScreen ? 2 : 4
   const RUNG = 'rival-ascent:picture'
-  /** where this device settled last time, so the next start is as sharp at once */
   function settled() {
-    try { const n = Number(localStorage.getItem(RUNG) ?? home); return steps[n] ? n : home } catch { return home }
+    try {
+      const saved = localStorage.getItem(RUNG)
+      const n = saved === null ? home : Number(saved) + 1
+      return steps[n] ? n : home
+    } catch { return home }
   }
-  function remember(n: number) { try { localStorage.setItem(RUNG, String(n)) } catch { /* storage blocked */ } }
-  let auto = true,
-    lost = false,
-    slow = 0,
-    fast = 0,
-    rung = settled(),
-    failed = steps.map(() => 0)
+  function remember(n: number) { try { localStorage.setItem(RUNG, String(n - 1)) } catch { /* storage blocked */ } }
+  let auto = true, lost = false, rung = settled(), pace = new Pace()
   const sharpness = (n: number) => {
     const w = canvas.clientWidth || innerWidth,
       h = canvas.clientHeight || innerHeight
@@ -193,10 +190,12 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       h = canvas.clientHeight || innerHeight
     const q = stage.quality,
       s = sharpness(rung)
-    renderer.setSize(Math.round(w * s), Math.round(h * s), false)
+    const width = Math.round(w * s), height = Math.round(h * s)
+    if (canvas.width !== width || canvas.height !== height) renderer.setSize(width, height, false)
+    scene.userData.emergency = rung === 0
     camera.aspect = w / h
     camera.updateProjectionMatrix()
-    const samples = Math.max(0, Math.min(smooth, q === 'low' ? 0 : q === 'medium' ? 2 : 4))
+    const samples = Math.max(0, Math.min(smooth, q === 'low' || (auto && rung === 2) ? 0 : q === 'medium' ? 2 : 4))
     if (target.samples !== samples) {
       target.dispose()
       target.samples = samples
@@ -216,10 +215,9 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     resize,
     setQuality(q) {
       auto = q === 'auto'
-      rung = q === 'low' ? 0 : q === 'high' ? 4 : auto ? settled() : home
+      rung = q === 'low' ? 1 : q === 'high' ? 5 : auto ? settled() : 4
       stage.quality = steps[rung][0]
-      failed = steps.map(() => 0)
-      slow = fast = 0
+      pace = new Pace()
       resize()
     },
     /** Compile every material for both the direct and the post-processed path. */
@@ -252,20 +250,11 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     },
     render(dt) {
       if (lost) return
-      if (auto && dt > 0 && dt < 0.2) {
-        // High is a bonus: a few seconds of ~5% dropped frames end it. The other steps give way below ~52 frames a second.
-        const high = stage.quality === 'high'
-        slow = Math.max(0, slow + (dt > 0.021 ? 1 : high ? -0.04 : -0.25))
-        fast = dt < 0.0185 ? fast + dt : Math.max(0, fast - 0.25)
-        const down = rung > 0 && slow > (high ? 10 : 30),
-          next = steps[rung + 1],
-          up = !down && fast > 12 && !!next && failed[rung + 1] < (next[0] === 'high' ? 1 : 2) &&
-            (next[0] !== stage.quality || sharpness(rung + 1) > sharpness(rung) * 1.04)
-        if (down || up) {
-          if (down) failed[rung]++
-          rung += down ? -1 : 1
+      if (auto && dt > 0) {
+        const next = pace.sample(rung, dt)
+        if (next !== rung) {
+          rung = next
           stage.quality = steps[rung][0]
-          slow = fast = 0
           remember(rung)
           resize()
         }
