@@ -76,14 +76,21 @@ function trim() {
   }
   trimBytes()
 }
+function discardStalePreview() {
+  // A stale preview and its confirmation can await the same promise.
+  // Let every continuation claim its result before evicting unused entries.
+  setTimeout(() => {
+    if (preparing) return
+    places.keep([activePlace])
+    fighters.keep(activeFighters, 2)
+  }, 0)
+  return false
+}
 async function setArena(id: ArenaId, mine: number) {
   const small = compact(), key = id + small
   preparing++
   const next = await places.get(key, () => loadArena(id, stage, small)).finally(() => preparing--)
-  if (mine !== ticket) {
-    if (!preparing) places.keep([activePlace])
-    return false
-  }
+  if (mine !== ticket) return discardStalePreview()
   arena?.group.removeFromParent()
   activePlace = key
   arena = next
@@ -99,10 +106,7 @@ async function setFighters(ids: FighterId[], mine: number) {
   preparing++
   const next = await Promise.all(ids.map((id, i) => fighters.get(keys[i], () =>
     loadFighter(id, { variant: i > 0 && ids[0] === id ? 1 : 0, small })))).finally(() => preparing--)
-  if (mine !== ticket) {
-    if (!preparing) fighters.keep(activeFighters, 2)
-    return false
-  }
+  if (mine !== ticket) return discardStalePreview()
   for (const v of views) v.root.removeFromParent()
   activeFighters = keys
   views = next
@@ -558,5 +562,5 @@ void (async () => {
 
 // Automation hook: lets browser tests read state and fast-forward without real time.
 if (import.meta.env.DEV || location.hash === '#test') {
-  Object.assign(window, { __game: { get phone() { return ui.phones?.fight }, get views() { return views }, get flow() { return flow }, get match() { return match?.state }, get config() { return config }, get arena() { return arena?.def.id }, stage, director, settings, begin, advance: (s: number) => { for (let t = 0; t < s; t += 1 / 60) step(1 / 60) }, name: FIGHTERS } })
+  Object.assign(window, { __game: { get phone() { return ui.phones?.fight }, get views() { return views }, get flow() { return flow }, get match() { return match?.state }, get config() { return config }, get arena() { return arena?.def.id }, stage, director, settings, begin, advance: (s: number, dt = 1 / 60) => { for (let t = 0; dt > 0 && t < s; t += dt) step(Math.min(.1, dt), dt) }, name: FIGHTERS } })
 }
