@@ -76,6 +76,7 @@ export interface Hotspot {
  * 8 ms apart. The radio can hold a whole batch, then deliver it together.
  * Reliable messages stay ordered and retry after 90 ms as in Peer. */
 export function fakeHotspot(options: Hotspot) {
+  if (options.loss !== undefined && (options.loss < 0 || options.loss >= 1)) throw new RangeError('Invalid loss')
   let now = 0, sent = 0, seed = options.seed ?? 42
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
   const queue = new Map<number, (() => void)[]>()

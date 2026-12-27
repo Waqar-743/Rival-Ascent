@@ -3,7 +3,9 @@ import { neutral } from '../sim/cpu'
 import { length } from '../sim/math'
 
 const buttons = ['sprint', 'guard', 'punch', 'low', 'special', 'jump', 'dodge', 'kickHeld', 'kickReleased'] as const
-const stride = 6, header = 9, tag = 0x51
+const stride = 6, header = 11, tag = 0x52
+// Both phones can have this many inputs in flight. 11 + 80 * 6 fits in 512 bytes.
+export const maxDelay = 40
 const unit = Math.PI / 32768
 const finite = (x: number) => Number.isFinite(x) ? x : 0
 
@@ -35,35 +37,37 @@ export function unpack(bytes: Uint8Array) {
 
 export const blank = pack(neutral(), 0)
 
-// Big endian. Sample k is taken on step k and played on step k + delay.
-// The sender can't get more than delay steps ahead of us, so a window of
-// 2 * delay always includes the oldest sample that might still be missing.
-export function packet(seed: number, step: number, delay: number, local: Map<number, Uint8Array>) {
-  const count = Math.min(step, 2 * delay)
+// Samples are indexed by the step that plays them. The peer's last played
+// step acknowledges everything through it. Repeat all outstanding inputs.
+export function packet(seed: number, step: number, last: number, peer: number, local: Map<number, Uint8Array>) {
+  const count = Math.min(last - peer, 2 * maxDelay)
   const bytes = new Uint8Array(header + count * stride)
   const view = new DataView(bytes.buffer)
   view.setUint8(0, tag)
   view.setUint32(1, seed)
   view.setUint32(5, step)
-  for (let i = 0; i < count; i++) bytes.set(local.get(step - i)!, header + i * stride)
+  view.setUint8(9, last - step)
+  view.setUint8(10, count)
+  for (let i = 0; i < count; i++) bytes.set(local.get(last - i)!, header + i * stride)
   return bytes
 }
 
-export function receive(bytes: Uint8Array, seed: number, step: number, delay: number, remote: Map<number, Uint8Array>) {
+export function receive(bytes: Uint8Array, seed: number, step: number, sampled: number, remote: Map<number, Uint8Array>) {
   if (!(bytes instanceof Uint8Array) || bytes[0] !== tag || bytes.length <= header || bytes.length > 512) return 0
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length)
-  const last = view.getUint32(5)
-  const count = Math.min(last, 2 * delay)
+  const peer = view.getUint32(5), lead = bytes[9], count = bytes[10]
+  const last = peer + lead
   if (view.getUint32(1) !== (seed >>> 0) || bytes.length !== header + count * stride ||
-      last <= step - delay || last > step + delay) return 0
+      !peer || peer > sampled || lead < 6 || lead > maxDelay || count > 2 * maxDelay ||
+      count > last || last <= step || last - count > step) return 0
   for (let i = header; i < bytes.length; i += stride) {
     const x = view.getInt8(i), y = view.getInt8(i + 1)
     if (Math.abs(x) > 127 || Math.abs(y) > 127 || x*x + y*y > 127.71 * 127.71 ||
         view.getUint16(i + 4) >= 1 << buttons.length) return 0
   }
-  for (let i = 0; i < count && last - i > step - delay; i++) {
+  for (let i = 0; i < count && last - i > step; i++) {
     const at = header + i * stride
     if (!remote.has(last - i)) remote.set(last - i, bytes.slice(at, at + stride))
   }
-  return last
+  return peer
 }

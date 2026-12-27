@@ -16,12 +16,16 @@ import { STEP, type GameEvent, type Intent, type MatchConfig, type Side } from '
 import { createMatch, type Simulation } from '../sim'
 import { fingerprint } from '../sim/snapshot'
 import type { Link } from './link'
-import { blank, pack, packet, receive, unpack } from './inputs'
+import { blank, maxDelay, pack, packet, receive, unpack } from './inputs'
 
-export function fightSettings(config: MatchConfig, rtt: number, hostReduced: boolean, joinReduced: boolean) {
+function initialDelay(rtt: number) {
   // One way, plus a render frame and some jitter. Six ticks = 50 ms.
   const measured = Number.isFinite(rtt) && rtt > 0 ? rtt : 0
-  const delay = Math.min(18, Math.max(6, Math.ceil((measured / 2 + 36) / (STEP * 1000))))
+  return Math.min(18, Math.max(6, Math.ceil((measured / 2 + 36) / (STEP * 1000))))
+}
+
+export function fightSettings(config: MatchConfig, rtt: number, hostReduced: boolean, joinReduced: boolean) {
+  const delay = initialDelay(rtt)
   return { config: { ...config, mode: 'versus' as const }, delay, reducedMotion: hostReduced || joinReduced }
 }
 
@@ -43,7 +47,15 @@ export class Lockstep {
   private peer = 0
   private budget = 0
   private resend = 0
-  private pace = 1
+  private sampled: number
+  private delay: number
+  private seconds = 0
+  private played = 0
+  private blocked = 0
+  private waits = 0
+  private quiet = 0
+  private stalled = false
+  readonly diagnostics = { speed: 0, delayMs: 0, stalls: 0, rttMs: 0 }
   private checks = new Map<number, Check>()
   private pending = new Map<number, { hash: number, end: boolean }>()
   private repairAt = 0
@@ -52,10 +64,17 @@ export class Lockstep {
   private localReady = false
   private peerReady = false
 
-  constructor(readonly settings: Settings, readonly side: Side, private link: Pick<Link, 'sendFast' | 'sendSure'>) {
+  constructor(readonly settings: Settings, readonly side: Side,
+              private link: Pick<Link, 'sendFast' | 'sendSure'> & Partial<Pick<Link, 'rtt'>>) {
     if (!Number.isInteger(settings.delay) || settings.delay < 6 || settings.delay > 18 ||
         settings.config.mode !== 'versus') throw new RangeError('Invalid fight settings')
     this.match = createMatch(settings.config)
+    this.sampled = this.delay = settings.delay
+    this.diagnostics.delayMs = this.delay * STEP * 1000
+    for (let i = 1; i <= this.delay; i++) {
+      this.local.set(i, blank)
+      this.remote.set(i, blank)
+    }
     this.remember(0)
   }
 
@@ -64,8 +83,7 @@ export class Lockstep {
   /** Only network waits count. A slow lens or a local film can also hold a step. */
   get waitingForPeer() {
     if (this.status === 'round') return this.localReady
-    const next = this.step + 1 - this.settings.delay
-    return this.status === 'playing' && (!!this.stopped || (next > 0 && !this.remote.has(next)))
+    return this.status === 'playing' && (!!this.stopped || !this.remote.has(this.step + 1))
   }
 
   lost() {
@@ -74,8 +92,7 @@ export class Lockstep {
 
   fast(bytes: Uint8Array) {
     if (!this.active) return
-    const { config, delay } = this.settings
-    this.peer = Math.max(this.peer, receive(bytes, config.seed, this.step, delay, this.remote))
+    this.peer = Math.max(this.peer, receive(bytes, this.settings.config.seed, this.step, this.sampled, this.remote))
   }
 
   private send(type: string, step: number, fields: object = {}) {
@@ -83,41 +100,67 @@ export class Lockstep {
   }
 
   private play(match: Simulation, n: number) {
-    const k = n - this.settings.delay
-    const own = unpack(k > 0 ? this.local.get(k)! : blank)
-    const other = unpack(k > 0 ? this.remote.get(k)! : blank)
+    const own = unpack(this.local.get(n)!)
+    const other = unpack(this.remote.get(n)!)
     const a = this.side ? other : own, b = this.side ? own : other
     match.step(a.input, a.yaw, b.input, b.yaw)
     return match.drain()
   }
 
+  // Only the host changes the shared target. Increasing it queues more real
+  // samples. Decreasing it drains the queue without dropping or retiming taps.
+  private measure(elapsed: number, played: number, waiting: boolean) {
+    const stats = this.diagnostics
+    stats.delayMs = (this.sampled - this.step) * STEP * 1000
+    stats.rttMs = this.link.rtt ?? 0
+    if (waiting && (!this.stalled || played)) {
+      stats.stalls++
+      this.waits++
+    }
+    this.stalled = waiting
+    if (waiting) this.blocked += elapsed
+    this.seconds += elapsed
+    this.played += played
+    if (this.seconds < .5) return
+    stats.speed = this.played * STEP / this.seconds
+    if (!this.side && this.active && !this.stopped && this.peer) {
+      const floor = initialDelay(stats.rttMs)
+      // A single missed packet or a suspended renderer doesn't justify
+      // adding latency. Grow quickly only for repeated long waits.
+      this.quiet = this.waits > 1 ? 0 : this.quiet + this.seconds
+      let next = this.delay
+      if (this.waits > 1 && this.blocked >= .08 && stats.speed < 1.05) next += this.blocked >= .2 ? 6 : 2
+      else if (this.quiet >= 1.5) { next--; this.quiet = 0 }
+      next = Math.min(maxDelay, Math.max(floor, next))
+      if (next !== this.delay) {
+        this.delay = next
+        this.send('fightDelay', this.step, { delay: next })
+      }
+    }
+    this.seconds = this.played = this.blocked = this.waits = 0
+  }
+
   frame(raw: number, read: () => Intent, yaw: number, scale = 1, onStep?: (events: GameEvent[]) => void) {
     if (!this.active || !Number.isFinite(raw) || raw <= 0) return 0
-    const { delay, config, reducedMotion } = this.settings
-    const elapsed = Math.min(raw, 0.1)
+    const { config, reducedMotion } = this.settings
+    const elapsed = Math.min(raw, .6)
     const speed = reducedMotion ? 1 : Number.isFinite(scale) ? Math.min(1, Math.max(0, scale)) : 0
-    // Ease off as the input reserve empties. Never accrue a burst of debt
-    // during a stall. Wall time affects pacing only, never a fight step.
-    const reserve = delay + this.peer - this.step
-    const target = reserve <= 1 ? 0.9 : reserve >= delay + 2 ? 1.05 : 1
-    this.pace += (target - this.pace) * elapsed * 6
-    this.budget = Math.min(12, this.budget + elapsed * speed * this.pace / STEP)
+    // Keep time owed through packet gaps. Limit work per render separately.
+    // A phone that started late may catch up to the peer's confirmed clock.
+    this.budget = Math.min(120, this.budget + elapsed * speed / STEP)
+    if (speed === 1) this.budget = Math.max(this.budget, this.peer - this.step)
     this.resend += elapsed
     let played = 0
-    while (speed && this.budget >= 1 && !this.stopped && this.active) {
+    while (speed && this.budget >= 1 && played < 12 && !this.stopped && this.active) {
       const n = this.step + 1
-      if (n > delay && !this.remote.has(n - delay)) break
+      if (!this.remote.has(n)) break
       this.budget--
-      if (!this.local.has(n)) this.local.set(n, pack(read(), yaw))
+      while (this.sampled < n + this.delay) this.local.set(++this.sampled, pack(read(), yaw))
       this.step = n
       const events = this.play(this.match, n)
       played++
-      if (n % 2 === 0) {
-        this.link.sendFast(packet(config.seed, n, delay, this.local))
-        this.resend = 0
-      }
-      this.local.delete(n - history - delay)
-      this.remote.delete(n - history - delay)
+      this.local.delete(n - history)
+      this.remote.delete(n - history)
       this.checks.delete(n - history)
       const end = events.some(e => e.type === 'roundEnd' || e.type === 'matchEnd')
       if (end) this.stopped = n
@@ -127,10 +170,12 @@ export class Lockstep {
       if (events.some(e => e.type === 'hit' || e.type === 'block' || e.type === 'grab' || e.type === 'parry')) break
     }
     if (this.stopped) this.budget = 0
-    else if (this.step >= delay && !this.remote.has(this.step + 1 - delay)) this.budget = Math.min(1, this.budget)
-    if (this.active && this.step && this.resend >= 1 / 60) {
-      this.link.sendFast(packet(config.seed, this.step, delay, this.local))
-      this.resend = 0
+    this.measure(elapsed, played, speed > 0 && this.budget >= 1 && !this.remote.has(this.step + 1))
+    if (this.active && this.step && this.resend >= 1 / 60 && this.sampled > this.peer) {
+      this.link.sendFast(packet(config.seed, this.step, this.sampled, this.peer, this.local))
+      // Retain fractional time on uneven displays. Never send a backlog
+      // of packets from the same frame across the WebView bridge.
+      this.resend = Math.min(1 / 60, this.resend - 1 / 60)
     }
     return played
   }
@@ -203,20 +248,25 @@ export class Lockstep {
 
   sure(message: unknown) {
     if (!this.active || !message || typeof message !== 'object') return
-    const { type, seed, step: n, hash, text, end } = message as Record<string, unknown>
-    if (seed !== this.settings.config.seed || !uint(n) || !n ||
-        n > this.step + this.settings.delay || n <= this.step - 120) return
+    const { type, seed, step: n, hash, text, end, delay } = message as Record<string, unknown>
+    if (seed !== this.settings.config.seed || !uint(n) || !n || n > this.sampled) return
     const fields = Object.keys(message).length
+    // Reliable delivery is ordered. A delayed change still applies to future
+    // samples even if its original tick is outside the snapshot window.
+    if (type === 'fightDelay' && this.side && fields === 4 && uint(delay) && delay >= 6 && delay <= maxDelay) {
+      this.delay = delay
+      return
+    }
     if (type === 'fightReady' && fields === 3 && n === this.stopped) {
       this.peerReady = true
       this.resume()
     }
-    if (fields !== 5 || !uint(hash)) return
-    // A genuine early boundary can lead the other phone by only a few
-    // steps. KO lasts over a second, spanning at least one checkpoint.
+    if (n <= this.step - 120 || fields !== 5 || !uint(hash)) return
+    // The host's true boundary may already be in flight when the guest
+    // stops a tick early. Keep that report for the step after repair.
     if (end === true && !['ko','roundEnd','matchEnd'].includes(this.match.state.phase)) return
     if (type === 'fightHash' && typeof end === 'boolean' && (n % 120 === 0 || end || n === this.stopped) &&
-        (!this.stopped || n <= this.stopped) && n > this.compared && !this.pending.has(n)) {
+        (!this.stopped || n <= this.stopped || (this.side && end)) && n > this.compared && !this.pending.has(n)) {
       this.pending.set(n, { hash, end })
       this.compare(n)
     }

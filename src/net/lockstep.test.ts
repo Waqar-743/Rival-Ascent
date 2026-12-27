@@ -5,7 +5,7 @@ import { FIGHTER_ORDER as ids } from '../data'
 import { neutral } from '../sim/cpu'
 import { fakeHotspot, type Hotspot } from './fake'
 import { fightSettings, Lockstep } from './lockstep'
-import { pack, packet, receive, unpack } from './inputs'
+import { maxDelay, pack, packet, receive, unpack } from './inputs'
 
 const config: MatchConfig = {
   mode: 'versus', fighters: ['ember', 'brass'], arena: 'shrine', difficulty: 2,
@@ -24,21 +24,21 @@ test('compact samples round both players equally and reject malformed or stale d
   assert.deepEqual({ ...input, x: i.x, y: i.y }, i)
   assert.deepEqual(unpack(pack({ ...neutral(), x: NaN }, Infinity)), { input: neutral(), yaw: 0 })
   const remote = new Map<number, Uint8Array>()
-  const good = packet(1, 2, 6, new Map([[1,bytes],[2,bytes]]))
+  const good = packet(1, 2, 8, 0, new Map(Array.from({ length: 8 }, (_, i) => [i + 1, bytes])))
   const change = (i: number, value: number) => {
     const copy = good.slice()
     copy[i] = value
     return copy
   }
   for (const bad of [new Uint8Array(0), new Uint8Array(513), good.slice(1), good.slice(0,-1),
-    change(0, 0), change(1, 255), change(8, 99), change(15, 128), change(19, 4),
-    change(15, 127)]) {
+    change(0, 0), change(1, 255), change(8, 99), change(9, 5), change(9, 41), change(10, 7),
+    change(17, 128), change(21, 4), change(17, 127)]) {
     assert.equal(receive(bad, 1, 0, 6, remote), 0)
     assert.equal(remote.size, 0)
   }
   assert.equal(receive(good, 1, 0, 6, remote), 2)
-  receive(change(9, 0), 1, 0, 6, remote)
-  assert.deepEqual(remote.get(2), bytes)
+  receive(change(11, 0), 1, 0, 6, remote)
+  assert.deepEqual(remote.get(8), bytes)
 })
 
 test('no guessing through silence, no activity after link loss', () => {
@@ -85,12 +85,13 @@ function run(pair: number, fault?: Fault) {
         sent++
         if (rng() < 0.1) { lost++; return }
         const seq = sent
-        deliver(time + 1 + Math.floor(rng()*5), () => {
+        // One coalesced packet per render, up to 60 Hz. Cross send intervals.
+        deliver(time + 1 + Math.floor(rng()*7), () => {
           if (seq < latest[to]) reordered++
           latest[to] = Math.max(latest[to], seq)
           players[to].fast(data)
         })
-        if (rng() < 0.08) { duplicates++; deliver(time + 7, () => players[to].fast(data)) }
+        if (rng() < 0.08) { duplicates++; deliver(time + 9, () => players[to].fast(data)) }
       },
       sendSure(msg: object) {
         const json = JSON.stringify(msg)
@@ -154,7 +155,9 @@ function run(pair: number, fault?: Fault) {
           }
         }
       })
-      assert.ok(Math.abs(players[0].step - players[1].step) <= settings.delay)
+      const rival = players[1-side]
+      const lead = Math.round(rival.diagnostics.delayMs * 120 / 1000)
+      assert.ok(p.step - rival.step <= lead && lead <= maxDelay, 'peer input window')
     }
   }
   const [a,b] = players
@@ -164,7 +167,8 @@ function run(pair: number, fault?: Fault) {
   assert.equal(a.step, b.step)
   assert.equal(a.match.state.wins[a.match.state.winner!], 2)
   assert.ok(films[0] > 0 && films[0] === films[1])
-  assert.ok(duplicates && reordered && lost / sent > 0.07 && lost / sent < 0.13)
+  assert.ok(duplicates && reordered && lost / sent > 0.07 && lost / sent < 0.13,
+    JSON.stringify({ duplicates, reordered, lost, sent }))
   assert.deepEqual(a.mismatches,b.mismatches)
   assert.equal(repairs, fault ? 1 : 0)
   assert.equal(a.mismatches.length, repairs)
@@ -191,7 +195,7 @@ test('host repairs a changed health value and divergent round boundaries', () =>
   run(2, 'late')
 })
 
-function hotspot(options: Hotspot, hz: [number, number], hiccup = 0) {
+function hotspot(options: Hotspot, hz: [number, number], hiccup = 0, recover = false) {
   const network = fakeHotspot(options)
   // The lobby ping predates the load of the fight and any radio batching.
   const settings = fightSettings({ ...config, roundSeconds: 60 }, 14, false, false)
@@ -203,9 +207,11 @@ function hotspot(options: Hotspot, hz: [number, number], hiccup = 0) {
   })
   const previous = [0, 0], moved = [0, 0], pressed = [false, false], reaction = [0, 0]
   const hashes = new Map<number, number>()
+  const peak = [0, 0]
   let comparisons = 0, freeze = 0
   const duration = 48000
   for (let ms = network.advance(); ms <= duration; ms = network.advance()) {
+    if (recover && ms === 12000) options.batch = 0
     for (const side of [0, 1]) {
       if (Math.floor(ms * hz[side] / 1000) === Math.floor((ms - 1) * hz[side] / 1000)) continue
       if (side === 1 && ms >= 10000 && ms < 10000 + hiccup) continue
@@ -224,6 +230,7 @@ function hotspot(options: Hotspot, hz: [number, number], hiccup = 0) {
         } else hashes.set(p.step, hash)
       })
       previous[side] = ms
+      peak[side] = Math.max(peak[side], p.diagnostics.delayMs)
       if (!reaction[side] && p.match.state.fighters[side].attack) reaction[side] = ms - 4001
       if (steps) {
         freeze = Math.max(freeze, ms - moved[side])
@@ -231,11 +238,16 @@ function hotspot(options: Hotspot, hz: [number, number], hiccup = 0) {
       }
     }
   }
-  const speed = Math.min(...players.map(p => p.step)) * 1000 / (120 * duration)
-  assert.equal(comparisons, Math.floor(Math.min(...players.map(p => p.step)) / 120))
-  for (const p of players) assert.equal(p.mismatches.length, 0)
-  console.log({ ...options, hz, hiccup, speed, reaction, freeze, comparisons })
-  return { speed, freeze, reaction, players }
+  const common = Math.min(...players.map(p => p.step))
+  const speed = common * 1000 / (120 * duration)
+  assert.equal(comparisons, Math.floor(common / 120))
+  for (const p of players) {
+    assert.equal(p.mismatches.length, 0)
+    assert.equal(p.diagnostics.rttMs, options.rtt)
+  }
+  const delay = players.map(p => p.diagnostics.delayMs)
+  console.log({ ...options, hz, hiccup, speed, reaction, freeze, comparisons, delay })
+  return { speed, freeze, reaction, delay, peak }
 }
 
 test('hotspot clock survives batched delivery, asymmetric displays and missed frames', () => {
@@ -244,8 +256,12 @@ test('hotspot clock survives batched delivery, asymmetric displays and missed fr
   const batched = hotspot({ rtt: 20, batch: 150, loss: .05 }, [45, 60])
   const severe = hotspot({ rtt: 150, jitter: 30, batch: 200, loss: .1 }, [90, 30], 100)
   const fast = hotspot({ rtt: 5 }, [120, 90])
+  const recovered = hotspot({ rtt: 14, batch: 100, seed: 32 }, [60, 45], 0, true)
   for (const { speed } of [normal, busy, fast]) assert.ok(speed >= .97 && speed <= 1.01, 'speed ' + speed)
-  for (const { speed } of [batched, severe]) assert.ok(speed >= .90, 'batched speed ' + speed)
-  assert.ok(normal.freeze < 300)
-  for (const ms of normal.reaction) assert.ok(ms > 0 && ms <= 100)
+  for (const { speed } of [batched, severe, recovered]) assert.ok(speed >= .90, 'batched speed ' + speed)
+  assert.ok(normal.freeze < 300, 'single packet gap ' + normal.freeze)
+  for (const ms of normal.reaction) assert.ok(ms > 0 && ms <= 100, 'button reaction ' + ms)
+  assert.ok(recovered.peak[0] > 50, 'queue should grow under sustained batching')
+  assert.equal(recovered.peak[0], recovered.peak[1])
+  assert.deepEqual(recovered.delay, [50, 50])
 })
