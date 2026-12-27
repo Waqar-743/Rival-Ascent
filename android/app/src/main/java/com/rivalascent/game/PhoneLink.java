@@ -60,6 +60,7 @@ final class PhoneLink {
                         worker.execute(active);
                     } else if (active != null && (command.startsWith("S")
                             || (command.startsWith("F") && command.length() <= 685))) {
+                        if (active.rebinding && command.startsWith("F")) return;
                         if (!active.outgoing.offer(command)) active.overflow = true;
                     }
                 });
@@ -104,11 +105,12 @@ final class PhoneLink {
         final ArrayBlockingQueue<String> outgoing = new ArrayBlockingQueue<>(128);
         final JavaScriptReplyProxy reply;
         final String command;
-        volatile boolean stop, overflow, background = paused;
+        volatile boolean stop, overflow, rebinding, background = paused;
         volatile String choice;
         private DatagramSocket socket;
         private WifiManager.WifiLock lock;
         private boolean connected;
+        private long brokenSince, checkRadio;
 
         Session(JavaScriptReplyProxy reply, String command) {
             this.reply = reply;
@@ -117,6 +119,8 @@ final class PhoneLink {
 
         @Override public void event(String event) {
             if (event.equals("C")) connected = true;
+            if (connected && (event.startsWith("R") || event.equals("C")))
+                checkRadio = SystemClock.elapsedRealtime() + 3000;
             ui.post(() -> {
                 if (active != this) return;
                 reply.postMessage(event);
@@ -125,12 +129,19 @@ final class PhoneLink {
         }
 
         @Override public void data(boolean fast, byte[] bytes) {
+            checkRadio = SystemClock.elapsedRealtime() + 3000;
             event(fast ? "F" + Base64.encodeToString(bytes, Base64.NO_WRAP)
                        : "S" + new String(bytes, StandardCharsets.UTF_8));
         }
 
         @Override public void send(SocketAddress to, byte[] bytes) throws IOException {
-            socket.send(new DatagramPacket(bytes, bytes.length, to));
+            try {
+                socket.send(new DatagramPacket(bytes, bytes.length, to));
+            } catch (IOException transientFailure) {
+                if (!connected || stop) throw transientFailure;
+                // Let Peer keep the ordered queue and retry it after a short radio outage.
+                if (brokenSince == 0) brokenSince = SystemClock.elapsedRealtime();
+            }
         }
 
         private void latency(boolean enable) {
@@ -279,6 +290,28 @@ final class PhoneLink {
             }
         }
 
+        // Rebind only the same endpoint. A new IP would be a different rival
+        // to Peer and must never inherit this match.
+        private void recover(Hotspot route, int port) throws IOException {
+            rebinding = true;
+            socket.close();
+            while (!stop && SystemClock.elapsedRealtime() - brokenSince < 6000) {
+                SystemClock.sleep(200);
+                try {
+                    Hotspot current = Hotspot.find(context, command);
+                    if (current != null && route.local.equals(current.local) && route.lan.mask == current.lan.mask) {
+                        socket = open(current, port, 8);
+                        rebinding = false;
+                        checkRadio = SystemClock.elapsedRealtime() + 3000;
+                        return;
+                    }
+                } catch (IOException | RuntimeException retry) {
+                    // The Wi-Fi network may still be coming up.
+                }
+            }
+            throw new IOException("Network unavailable");
+        }
+
         @Override public void run() {
             if (stop) return;
             boolean host = command.equals("H"), automatic = command.equals("A");
@@ -289,6 +322,7 @@ final class PhoneLink {
                     return;
                 }
                 socket = open(route, host || automatic ? Hotspot.PORT : 0, automatic ? 60 : 8);
+                int port = socket.getLocalPort();
                 if (host) event("W" + route.local.getHostAddress());
                 // One extra byte makes oversized, truncated UDP packets distinguishable.
                 byte[] buf = new byte[Peer.MAX_PACKET + 1];
@@ -319,7 +353,20 @@ final class PhoneLink {
                     }
                     peer.tick(now);
                     if (peer.finished()) break;
-                    if (!receive(socket, packet)) continue;
+                    // A removed Android Network can also leave a silent UDP
+                    // socket. Try the same IP and port before Peer times out.
+                    if (connected && !asleep && now >= checkRadio && brokenSince == 0) brokenSince = now;
+                    if (brokenSince != 0) {
+                        recover(route, port);
+                        brokenSince = 0;
+                    }
+                    try {
+                        if (!receive(socket, packet)) continue;
+                    } catch (IOException transientFailure) {
+                        if (!connected) throw transientFailure;
+                        brokenSince = SystemClock.elapsedRealtime();
+                        continue;
+                    }
                     if (route.accepts(packet.getAddress()))
                         peer.receive(packet.getSocketAddress(), buf, packet.getLength(), SystemClock.elapsedRealtime());
                 }
