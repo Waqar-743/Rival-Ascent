@@ -33,6 +33,8 @@ function second(pace: PhonePace, hz: number, jsMs = 5, drawMs = 2) {
 test('45 fps locks, requires sustained headroom and a cut, and stops retrying a failed rate', () => {
   const pace = new PhonePace(1)
   second(pace, 45)
+  assert.ok(!pace.limited)
+  second(pace, 45)
   assert.ok(pace.limited)
   assert.equal(second(pace, 45), 30)
   for (let i = 0; i < 29; i++) {
@@ -45,6 +47,7 @@ test('45 fps locks, requires sustained headroom and a cut, and stops retrying a 
   assert.ok(pace.limited)
   pace.next(1, true)
   assert.ok(!pace.limited)
+  second(pace, 50)
   second(pace, 50)
   for (let i = 0; i < 90; i++) { second(pace, 60); pace.next(1, true) }
   assert.ok(pace.limited)

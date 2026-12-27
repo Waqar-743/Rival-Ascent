@@ -21,6 +21,7 @@ export class PhonePace {
   private healthy = 0
   private failures = 0
   private overloaded = 0
+  private uneven = 0
   private change = 0
   private ceiling: number
 
@@ -49,7 +50,10 @@ export class PhonePace {
     this.refreshes = this.seconds = this.misses = 0
     if (!cost.fps || !Number.isFinite(hz)) return
     const slow = hz < 57 && misses >= 3
-    if (!this.limited && slow) {
+    // One rough second can be a notification. Two in a row, or a heavy
+    // drop, mean this phone cannot hold the full rate.
+    this.uneven = slow ? this.uneven + 1 : 0
+    if (!this.limited && slow && (this.uneven > 1 || hz < 45)) {
       this.limited = true
       this.phase = this.healthy = 0
       this.failures++
