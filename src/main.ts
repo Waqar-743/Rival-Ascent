@@ -585,7 +585,9 @@ async function prepare(ids: FighterId[], place: ArenaId, mine: number) {
   }
   const ready = await Promise.all([setFighters(ids, mine).then(loaded), setArena(place, mine).then(loaded)])
   if (mine !== ticket || !ready.every(Boolean)) return false
-  await stage.warm()
+  // Decode the sounds before a fight, but never let them hold it back for long.
+  const sounds = ids.length === 2 && Promise.race([audio.unlock(), new Promise(done => setTimeout(done, 4000))])
+  await Promise.all([stage.warm(), sounds])
   if (mine !== ticket) return false
   ui.progress(1)
   last = performance.now()
