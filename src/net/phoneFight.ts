@@ -46,6 +46,7 @@ export class PhoneFight {
   }
 
   get seed() { return this.sync.settings.config.seed }
+  get diagnostics() { return this.sync.diagnostics }
   get canPlay() { return this.loaded && this.peerLoaded && !this.paused && this.sync.status === 'playing' }
   get waitingForPeer() { return this.loaded && (!this.peerLoaded || this.sync.waitingForPeer) }
   get paused() { return this.mine || this.theirs || this.away || this.peerAway }
