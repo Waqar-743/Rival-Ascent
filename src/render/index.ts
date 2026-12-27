@@ -329,6 +329,7 @@ export function createStage(canvas: HTMLCanvasElement, initial: Parameters<Stage
     },
     async warm() {
       if (!tried) tryOut()
+      if (!lite) renderer.initRenderTarget(copy) // the first blur must not allocate it in a fight
       const start = performance.now()
       // Use one output colour space for the whole session, including on
       // automatic changes. Compile the alternate costume shader in the same
