@@ -1,0 +1,46 @@
+.ra .row[data-id=showSpeed] { text-transform: none }
+.ra .speedLine, .ra .speedReport {
+  position: absolute;
+  pointer-events: none;
+  background: var(--ink);
+  color: var(--paper);
+  font-variant-numeric: tabular-nums;
+}
+.ra .film .speedLine { display: none }
+.ra .match.measuring { --headroom: max(18px, 2.5vh) }
+/* Leave the touch panel and saved button positions exactly where they were. */
+.ra .measuring :is(.side,.clock,.pauseBtn) { margin-top: var(--headroom) }
+.ra .measuring:has(.touch) .side:not(.cpu) .charge { top: calc(100% + 14vh - var(--headroom)) }
+.ra .speedLine {
+  top: env(safe-area-inset-top);
+  left: env(safe-area-inset-left);
+  right: env(safe-area-inset-right);
+  line-height: max(18px, 2.5vh);
+  font-size: clamp(11px, 1.53vw, max(12px, 2.1vh));
+  white-space: nowrap;
+  text-align: center;
+}
+.ra .speedReport {
+  right: max(3vw, env(safe-area-inset-right));
+  bottom: max(5vh, env(safe-area-inset-bottom));
+  width: min(49vw, 32em);
+  border-left: .3em solid var(--lime);
+  padding: .65em 1em;
+  font-size: clamp(13px, 1.7vw, 2.55vh);
+  line-height: 1.45;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.ra .speedReport::first-line { color: var(--lime); font-weight: 800 }
+@media (max-height: 590px) and (orientation: landscape) {
+  .ra .speedReport { font-size: clamp(12px, 1.66vw, 16px); width: min(49vw, calc(94vw - 312px)) }
+  .ra .settings article { align-content: safe center; row-gap: .12em }
+  .ra .settings article > p { margin: 0; line-height: 1.17 }
+}
+@media (orientation: portrait), (max-width: 660px) {
+  .ra .match.measuring { --headroom: 32px }
+  .ra .speedLine { line-height: 16px; white-space: normal }
+}
+@media (orientation: portrait) {
+  .ra .speedReport { bottom: auto; top: 4vh; width: 94vw }
+}

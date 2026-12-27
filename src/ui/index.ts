@@ -5,6 +5,8 @@ import challengers from './challengers.webp?url'
 import roster from './roster.webp?url'
 import { face, icon, logo, sprite } from './art'
 import { makeHud } from './match'
+import { meter } from '../render/meter'
+import { Speed } from './speed'
 import { makeBench, mirrorLayouts } from './bench'
 import { countsForBoard, forget, ranking, scores } from '../record'
 import { fillRivals, placeRival, validRivals, type Slots } from '../ladder'
@@ -20,6 +22,7 @@ import './thumbs.css'
 import './board.css'
 import './ladder.css'
 import './phones.css'
+import './speed.css'
 
 type Page = Screen | 'settings' | 'controls' | 'moves' | 'pause' | 'board' | 'layout' | 'opponent' | 'phones'
 type Choice = Parameters<UIHost['start']>[0]
@@ -60,8 +63,10 @@ const thumbs = [
   ['jump', 'Over sweeps. Kick in the air for a jumping kick.'],
   ['special', 'Glows when your energy is full.'],
 ]
-const options: Record<Exclude<keyof Settings, 'layouts'>, string> = {
+type Options = Settings & { showSpeed?: boolean }
+const options: Record<Exclude<keyof Options, 'layouts'>, string> = {
   quality: 'Graphics',
+  showSpeed: 'Show speed',
   master: 'Master volume',
   music: 'Music',
   sfx: 'Effects',
@@ -90,7 +95,13 @@ export function createUI(root: HTMLElement, host: PhoneHost): UI & { phones: Ret
   if (phones) window.addEventListener('pagehide', () => {
     if (phones.fight || page === 'phones') phones.leave()
   })
-  const s = host.settings
+  const s: Options = host.settings
+  if (s.showSpeed === undefined) {
+    s.showSpeed = false
+    try { s.showSpeed = JSON.parse(localStorage.getItem('rival-ascent:settings') || '{}')?.showSpeed === true } catch {}
+  }
+  let speed: Speed | undefined
+  let speedLine: HTMLElement | undefined
   s.onScreen ??= true
   s.walk ??= 'stick'
   let lastMode = ''
@@ -385,6 +396,15 @@ export function createUI(root: HTMLElement, host: PhoneHost): UI & { phones: Ret
     if (page === 'match') {
       if (hud) for (const node of main.querySelectorAll('.caption,.skip')) node.remove()
       else hud = makeHud(main, host, () => act('pause'), phones?.fight?.side)
+      if (s.showSpeed) {
+        speed ??= new Speed()
+        speed.resume(performance.now())
+        speedLine ??= document.createElement('div')
+        speedLine.className = 'speedLine'
+        speedLine.textContent = speed.line
+        main.prepend(speedLine)
+        main.classList.add('measuring')
+      } else speed = undefined
       return
     }
     if (page === 'layout') {
@@ -392,6 +412,12 @@ export function createUI(root: HTMLElement, host: PhoneHost): UI & { phones: Ret
       return
     }
     main.innerHTML = `<article role="dialog" aria-modal="true" aria-label="${page}">${panel()}${['menu', 'pause', 'result'].includes(page) ? '' : back}</article>` + (page === 'menu' ? podium() : '')
+    if (page === 'result' && speed) {
+      const summary = document.createElement('div')
+      summary.className = 'speedReport'
+      summary.textContent = speed.summary()
+      if (summary.textContent) main.append(summary)
+    }
     measurePanel()
     if (switched && !s.reducedMotion) {
       const slash = document.createElement('div')
@@ -413,6 +439,10 @@ export function createUI(root: HTMLElement, host: PhoneHost): UI & { phones: Ret
   }
   let thumbnails: Promise<void> | undefined
   function show(next: Screen) {
+    if (next === 'loading' || next === 'menu') {
+      speed = undefined
+      speedLine = undefined
+    }
     if (page === 'phones' && !phones?.fight) phones?.reset()
     clearWait()
     notice.textContent = ''
@@ -741,7 +771,11 @@ export function createUI(root: HTMLElement, host: PhoneHost): UI & { phones: Ret
     },
     hud(m, c, dt) {
       pair = c.fighters
-      if (!paused) hud?.tick(m, c, dt)
+      if (!paused) {
+        hud?.tick(m, c, dt)
+        if (speed && speedLine && speed.sample(performance.now(), meter, phones?.fight?.diagnostics) &&
+            speedLine.textContent !== speed.line) speedLine.textContent = speed.line
+      }
     },
     event(e) {
       if (!paused) hud?.event(e)

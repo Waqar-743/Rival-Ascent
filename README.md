@@ -104,6 +104,19 @@ On a computer the same buttons are on the screen for the mouse, and these keys w
 | Sprint, or tap to dodge | Shift or W | Shift | RT, dodge B |
 | Pause | Esc | Esc | Start |
 
+## Check fight speed
+
+Turn on **Settings → Show speed** before a match. It starts off and saves on this device.
+After the fight, take a screenshot of the result. In a two-phone fight, take one on each phone.
+
+- **fps** counts pictures per second. **Longest** is the longest gap between pictures in the last five seconds.
+- **Script** includes **Draw**, the time spent sending the picture to the GPU. Both are in milliseconds per picture.
+- The picture size, **Lite** tier and graphics **Step** show how much detail is being drawn. Lite 0 uses full detail.
+- **Game** shows how fast the rules clock runs compared with real time. Slow motion during hits also lowers this number.
+- **Input** is the time inputs wait in the game queue. **Ping** is the round trip between phones. **Stalls** counts waits for missing inputs.
+
+The result shows averages from the fight readings, the longest frame gap, the last picture settings and the GPU name.
+
 ## Development
 
 You need Node.js 22 or newer.
