@@ -48,6 +48,14 @@ export const sheetReady = (async () => {
   impact.needsUpdate = true
   return sheet.image as ImageBitmap
 })()
+let reduced: Promise<ImageBitmap> | undefined
+export function effectsSheet(lite: number) {
+  if (!lite) return sheetReady
+  return reduced ??= sheetReady.then(image => createImageBitmap(image, {
+    resizeWidth: image.width / 2, resizeHeight: image.height / 2, resizeQuality: 'high',
+    premultiplyAlpha: 'none', colorSpaceConversion: 'none',
+  }))
+}
 /** Texture coordinates of a cell, for meshes. */
 export const area = (name: Cell) => {
   const [x, y, w, h] = cells[name]
@@ -98,8 +106,15 @@ void main(){
 }`,
   })
   material.forceSinglePass = true
+  const fullShader = material.fragmentShader
+  const simpleShader = fullShader
+    .replace('mix(texture2D(sheet,at.xy).rgb,texture2D(sheet,at.zw).rgb,how.x)', 'texture2D(sheet,at.xy).rgb')
+    .replace('film(ink.rgb*(.24+.76*t.g))', 'min(vec3(1.),ink.rgb*(.24+.76*t.g))')
+    .replace('film(pow(vec3(t.b+1e-4),hot.rgb)*hot.a*how.z)', 'min(vec3(1.),pow(vec3(t.b+1e-4),hot.rgb)*hot.a*how.z)')
+  let simple = false
   const mesh = new T.Mesh(geometry, material)
   mesh.frustumCulled = false
+  mesh.matrixAutoUpdate = false
   mesh.renderOrder = 20
   mesh.name = 'Air'
   stage.scene.add(mesh)
@@ -341,12 +356,25 @@ void main(){
     range.count = n * STRIDE
     buffer.clearUpdateRanges()
     if (n) {
-      buffer.addUpdateRange(range.start, range.count)
+      buffer.updateRanges.push(range)
       buffer.needsUpdate = true
     }
     return n / 4
   }
   return {
+    prepare(image: ImageBitmap, lite: number) {
+      if (image !== sheet.image) {
+        sheet.dispose()
+        sheet.image = image
+        sheet.anisotropy = lite ? 1 : 2
+        sheet.needsUpdate = true
+      }
+      if (simple !== !!lite) {
+        simple = !!lite
+        material.fragmentShader = simple ? simpleShader : fullShader
+        material.needsUpdate = true
+      }
+    },
     pen,
     day,
     line,

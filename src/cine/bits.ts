@@ -89,7 +89,7 @@ export function createBits(stage: Stage) {
   const clock = { value: 0 },
     stoneMap = new T.Texture(),
     iceMap = new T.Texture()
-  void sheetReady.then(async (img) => {
+  const ready = sheetReady.then(async (img) => {
     for (const [map, name] of [[stoneMap, 'rock'], [iceMap, 'ice']] as const) {
       const a = area(name)
       map.image = await createImageBitmap(img, Math.round(a.x * img.width) - 1, Math.round(a.y * img.height) - 1, 256, 256)
@@ -97,6 +97,7 @@ export function createBits(stage: Stage) {
       map.needsUpdate = true
     }
   })
+  let simple = false
   const finish = (m: T.MeshStandardMaterial, paint: string, more = '') => {
     m.onBeforeCompile = (s) => {
       s.uniforms.clock = clock
@@ -105,11 +106,15 @@ export function createBits(stage: Stage) {
         .replace('#include <map_fragment>', paint)
         .replace('#include <emissivemap_fragment>', more)
         .replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb=film(gl_FragColor.rgb);')
+      if (simple) s.fragmentShader = s.fragmentShader
+        .replace('#include <lights_fragment_begin>', 'reflectedLight.directDiffuse=diffuseColor.rgb*(.82+.32*normal.y);')
+        .replace('#include <lights_fragment_maps>', '')
+        .replace('#include <lights_fragment_end>', '')
     }
-    m.customProgramCacheKey = () => 'bit' + paint.length + '/' + more.length
+    m.customProgramCacheKey = () => 'bit' + paint.length + '/' + more.length + simple
     return m
   }
-  const kinds: Record<Shape, { mesh: T.InstancedMesh; heat?: T.InstancedBufferAttribute }> = {} as never
+  const kinds: Record<Shape, { mesh: T.InstancedMesh; cast: boolean; matrices: {start: number; count: number}; colours: {start: number; count: number} }> = {} as never
   const make = (name: Shape, geometry: T.BufferGeometry, material: T.Material, room: number, cast = true) => {
     const mesh = new T.InstancedMesh(geometry, material, room)
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
@@ -118,11 +123,12 @@ export function createBits(stage: Stage) {
     mesh.count = 0
     mesh.visible = false
     mesh.frustumCulled = false
+    mesh.matrixAutoUpdate = false
     mesh.castShadow = cast
     mesh.receiveShadow = name === 'rock'
     mesh.name = 'Bits'
     stage.scene.add(mesh)
-    kinds[name] = { mesh }
+    kinds[name] = { mesh, cast, matrices: { start: 0, count: 0 }, colours: { start: 0, count: 0 } }
   }
   // Glow in the cracks of a stone comes from the red part above one of its colour.
   make('rock', stone(), finish(new T.MeshStandardMaterial({ map: stoneMap, roughness: 0.94, metalness: 0 }),
@@ -173,6 +179,17 @@ export function createBits(stage: Stage) {
     mesh.count = i + 1
   }
   return {
+    ready,
+    prepare(lite: number) {
+      if (simple === !!lite) return
+      simple = !!lite
+      for (const k in kinds) {
+        const { mesh, cast } = kinds[k as Shape]
+        mesh.castShadow = !simple && cast
+        ;(mesh.material as T.Material).needsUpdate = true
+      }
+      for (const bell of bells) bell.material.needsUpdate = true
+    },
     /** Loose piece. */
     loose(name: Shape, x: number, y: number, z: number, turn: T.Quaternion, sx: number, sy: number, sz: number, r: number, g: number, b: number) {
       place.set(x, y, z)
@@ -217,15 +234,18 @@ export function createBits(stage: Stage) {
     end() {
       debris.value = 0
       for (const k in kinds) {
-        const { mesh } = kinds[k as Shape]
+        const { mesh, matrices, colours } = kinds[k as Shape]
         mesh.visible = mesh.count > 0
         if (mesh.visible && mesh.castShadow) debris.value = 1
         if (!mesh.count) continue
-        for (const [a, n] of [[mesh.instanceMatrix, 16], [mesh.instanceColor!, 3]] as const) {
-          a.clearUpdateRanges()
-          a.addUpdateRange(0, mesh.count * n)
-          a.needsUpdate = true
-        }
+        matrices.count = mesh.count * 16
+        colours.count = mesh.count * 3
+        mesh.instanceMatrix.clearUpdateRanges()
+        mesh.instanceMatrix.updateRanges.push(matrices)
+        mesh.instanceMatrix.needsUpdate = true
+        mesh.instanceColor!.clearUpdateRanges()
+        mesh.instanceColor!.updateRanges.push(colours)
+        mesh.instanceColor!.needsUpdate = true
       }
     },
     dispose() {
