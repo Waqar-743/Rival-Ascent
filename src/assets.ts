@@ -1,12 +1,22 @@
 /** Loads bundled bytes. In the single-file build window.__RA_ASSETS maps file names to base64 script tags. */
 const cache = new Map<string, Promise<Uint8Array<ArrayBuffer>>>()
 
+// The standalone HTML discards its base64 tags after reading. Keep those
+// bytes for the next match. Other builds can reload from the APK or offline cache.
+const packedBuild = !!document.querySelector('script[id^="asset:"]')
+export function trimBytes() {
+  if (!packedBuild) cache.clear()
+}
+
 export function loadBytes(url: string): Promise<Uint8Array<ArrayBuffer>> {
   let hit = cache.get(url)
   if (!hit) {
-    hit = read(url).catch((e) => { cache.delete(url); throw e })
-    cache.set(url, hit)
+    hit = read(url).catch((e) => { if (cache.get(url) === hit) cache.delete(url); throw e })
   }
+  cache.delete(url)
+  cache.set(url, hit)
+  // Enough for two recent arenas, a pair of bodies and shared sheets.
+  if (!packedBuild && cache.size > 18) cache.delete(cache.keys().next().value!)
   return hit
 }
 /** Forget the bytes once they were parsed. */

@@ -38,7 +38,7 @@ const sockets: Record<Socket, string> = {
   fistR: 'Fist1',
 }
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
-export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1 }): Promise<FighterView> {
+export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small?: boolean }): Promise<FighterView> {
   const [bytes] = await Promise.all([loadBytes(urls[id]), loadMotions()])
   const { scene, animations } = await loader.parseAsync(bytes.buffer, '')
   const root = new T.Group()

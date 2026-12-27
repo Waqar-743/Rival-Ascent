@@ -10,7 +10,9 @@ import { createInput } from './sim/input'
 import { createDirector } from './cine'
 import { createAudio } from './audio'
 import { createUI } from './ui'
-import { inApp } from './device'
+import { Recent } from './render/recent'
+import { trimBytes } from './assets'
+import { inApp, touchScreen } from './device'
 import { recordDecision } from './record'
 import { cleanLayouts } from './ui/layout'
 
@@ -34,8 +36,10 @@ try {
   }
 } catch { /* storage blocked or corrupt */ }
 
+performance.mark('game-script')
 const stage = createStage(document.getElementById('view') as HTMLCanvasElement)
 stage.restored = () => guard(async () => arena?.refresh())
+performance.mark('webgl-ready')
 const input = createInput(window)
 const director = createDirector(stage, true)
 const audio = createAudio()
@@ -61,25 +65,43 @@ let ticket = 0 // cancels stale async scene changes
 function freshStats() { return { damage: 0, bestCombo: 0, stars: 0, parries: 0, seconds: 0 } }
 
 /* ───────── scene ownership ───────── */
+const fighters = new Recent<FighterView>(), places = new Recent<ArenaView>()
+let activeFighters: string[] = [], activePlace = ''
+const compact = () => stage.quality === 'low' || (touchScreen && stage.quality !== 'high')
+let preparing = 0
+function trim() {
+  if (!preparing) {
+    fighters.keep(activeFighters)
+    places.keep([activePlace])
+  }
+  trimBytes()
+}
 async function setArena(id: ArenaId, mine: number) {
-  if (arena?.def.id === id) return true
-  const next = await loadArena(id, stage)
-  if (mine !== ticket) { next.dispose(); return false }
-  if (arena) { stage.scene.remove(arena.group); arena.dispose() }
+  const small = compact(), key = id + small
+  preparing++
+  const next = await places.get(key, () => loadArena(id, stage, small)).finally(() => preparing--)
+  if (mine !== ticket) return false
+  arena?.group.removeFromParent()
+  activePlace = key
   arena = next
-  if (!next.group.parent) stage.scene.add(next.group)
+  stage.scene.add(next.group)
+  places.keep([key])
+  // Compile with the actual environment and shadow size on the first frame.
+  next.update(clock, 0, stage.camera, excitement)
   return true
 }
-function dropViews() {
-  for (const v of views) { stage.scene.remove(v.root); v.dispose() }
-  views = []
-}
 async function setFighters(ids: FighterId[], mine: number) {
-  const next = await Promise.all(ids.map((id, i) => loadFighter(id, { variant: i > 0 && ids[0] === id ? 1 : 0 })))
-  if (mine !== ticket) { next.forEach((v) => v.dispose()); return false }
-  dropViews()
+  const small = compact()
+  const keys = ids.map((id, i) => id + small + (i > 0 && ids[0] === id ? 1 : 0))
+  preparing++
+  const next = await Promise.all(ids.map((id, i) => fighters.get(keys[i], () =>
+    loadFighter(id, { variant: i > 0 && ids[0] === id ? 1 : 0, small })))).finally(() => preparing--)
+  if (mine !== ticket) return false
+  for (const v of views) v.root.removeFromParent()
+  activeFighters = keys
   views = next
   for (const v of views) stage.scene.add(v.root)
+  fighters.keep(keys, 2)
   return true
 }
 
@@ -153,6 +175,8 @@ async function guard(job: () => Promise<void>) {
     console.error(e)
     ui.subtitle('Something failed to load. Check the files are complete and try again.')
     if (flow === 'loading') {
+      ++ticket
+      trim()
       if (ui.phones?.fight) ui.phones.leave('The fight could not load. Try again.')
       else toMenu()
     }
@@ -199,17 +223,12 @@ function loadFight(next: MatchConfig) {
   flow = 'loading'
   match = null; paused = false; cut = null; finisher = ''
   ui.subtitle(null)
-  ui.show('loading'); ui.progress(0.15)
+  performance.mark('fight-request')
+  ui.show('loading'); ui.progress(0)
   const mine = ++ticket
   void guard(async () => {
-    if (!(await setFighters(fighters, mine))) return
-    ui.progress(0.55)
-    if (!(await setArena(place, mine))) return
-    ui.progress(1)
+    if (!await prepare(fighters, place, mine)) return
     stats = freshStats(); excitement = 0.3
-    // Compile everything now so the first punch never hitches.
-    await stage.warm()
-    if (mine !== ticket) return
     if (next.mode === 'training') return startFight()
     flow = 'walkout'
     director.startWalkout(views[0], views[1], arena!)
@@ -359,6 +378,7 @@ function poseSide(i: number, dt: number) {
 const pending: GameEvent[] = []
 function step(raw: number, wall = raw) {
   ui.update(raw)
+  if (flow === 'loading') return // warm-up owns the renderer and the changing scene
   const phone = ui.phones?.fight
   if (phone && (phone.paused || document.hidden)) {
     if (!frozen) {
@@ -390,7 +410,7 @@ function step(raw: number, wall = raw) {
       // time, including ticks deferred to show a contact at its exact pose.
       // Limit catch-up after a debugger stop or a long OS interruption.
       accumulator = Math.min(.5, accumulator + Math.min(wall, .5) * scale)
-      let budget = 12
+      let budget = 24
       // The round-end pose holds until the wipe has covered it.
       while (scale > 0 && budget-- > 0 && accumulator + 1e-10 >= STEP && !(cut && state.phase === 'roundEnd' && state.phaseTime > 0.86)) {
         accumulator -= STEP
@@ -469,6 +489,7 @@ document.addEventListener('visibilitychange', () => {
 })
 // The Android app asks here what its Back button should do.
 if (inApp) Object.assign(window, {
+  rivalTrim: trim,
   rivalBack: () => ui.back(),
   rivalPause: () => {
     ui.phones?.background(true)
@@ -478,20 +499,32 @@ if (inApp) Object.assign(window, {
 })
 
 /* ───────── boot ───────── */
+async function prepare(ids: FighterId[], place: ArenaId, mine: number) {
+  let count = 0
+  const loaded = (ok: boolean) => {
+    if (ok && mine === ticket) ui.progress(++count / 3)
+    return ok
+  }
+  const ready = await Promise.all([setFighters(ids, mine).then(loaded), setArena(place, mine).then(loaded)])
+  if (mine !== ticket || !ready.every(Boolean)) return false
+  await stage.warm()
+  if (mine !== ticket) return false
+  ui.progress(1)
+  last = performance.now()
+  return true
+}
+
 void (async () => {
   applySettings()
-  stage.resize()
   ui.show('loading')
-  ui.progress(0.1)
+  ui.progress(0)
   const mine = ++ticket
   try {
-    const hero = setFighters(['ember'], mine).then((v) => { ui.progress(0.5); return v })
-    await Promise.all([hero, setArena('shrine', mine)])
-    ui.progress(0.95)
-    await stage.warm()
+    if (!await prepare(['ember'], 'shrine', mine)) return
     director.startTitle(views[0], arena!)
     flow = 'title'
     ui.show('title')
+    performance.mark('title')
   } catch (e) {
     console.error(e)
     ui.subtitle('This game needs WebGL 2. Update your browser or turn on hardware acceleration, then reload.')

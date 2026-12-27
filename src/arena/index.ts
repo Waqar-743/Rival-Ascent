@@ -12,7 +12,7 @@ import { audience, scenes } from './scenes'
  * A place is one photographed panorama wrapped on its real distances, one lit ground picture, photographed spectators
  * and scanned set pieces. Their light was worked out beforehand (colab/py), and the same sun and sky light the fighters.
  */
-export async function loadArena(id: ArenaId, stage: Stage): Promise<ArenaView> {
+export async function loadArena(id: ArenaId, stage: Stage, smallTextures = false): Promise<ArenaView> {
   const { renderer, scene } = stage,
     set = scenes[id]
   const [data, sky, ground, relief, people, atlas] = await Promise.all([
