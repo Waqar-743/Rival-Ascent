@@ -54,7 +54,7 @@
 .ra.lite .match .locked .stick i,
 .ra.lite .match .dpad[data-way*=u] .up,.ra.lite .match .dpad[data-way*=d] .down,
 .ra.lite .match .dpad[data-way*=l] .left,.ra.lite .match .dpad[data-way*=r] .right{background:var(--lime)}
-.ra.lite .match .avatar i{
+.ra.lite .match .stamina{
  display:block;position:absolute;bottom:0;left:0;right:0;height:.25em;background:#fff9db;transform-origin:left
 }
 .ra.lite .match :is(.strip,.clock,.pauseBtn,.combo,.call,.announce,.charge){clip-path:none}

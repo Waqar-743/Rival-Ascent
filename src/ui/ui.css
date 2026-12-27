@@ -457,7 +457,7 @@
   position: absolute;
   inset: 0;
 }
-.avatar i {
+.avatar .stamina {
   display: none;
 }
 .bars {

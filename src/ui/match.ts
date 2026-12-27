@@ -97,7 +97,7 @@ export function makeHud(el: HTMLElement, host: UIHost, pause: () => void, local?
     const labelText = linked ? (i === mine ? 'You' : 'Rival') : i ? (c.mode === 'versus' ? 'P2' : 'CPU') : 'P1'
     if (i && c.mode !== 'versus') box.classList.add('cpu')
     box.style.setProperty('--tone', f.color)
-    box.innerHTML = `<div class="strip"><div class="avatar">${face(f.id)}<svg viewBox="0 0 100 100"><path d="M5 52A45 45 0 0 0 95 52" pathLength="100" fill="none" stroke="#fff9db" stroke-width="7"/></svg><i></i></div>
+    box.innerHTML = `<div class="strip"><div class="avatar">${face(f.id)}<svg viewBox="0 0 100 100"><path d="M5 52A45 45 0 0 0 95 52" pathLength="100" fill="none" stroke="#fff9db" stroke-width="7"/></svg><i class="stamina"></i></div>
  <div class="bars"><div class="name">${f.name} <small>${labelText}</small><b></b></div><div class="hp"><i></i><i></i></div><div class="energy"><i></i></div><em>Special ready</em></div></div>
  <div class="combo"></div><div class="call"></div><div class="charge" hidden><strong></strong><div><i style="left:${STAR_MIN * 100}%;width:${(STAR_MAX - STAR_MIN) * 100}%"></i><u></u></div></div>`
     el.append(box)
@@ -106,7 +106,7 @@ export function makeHud(el: HTMLElement, host: UIHost, pause: () => void, local?
       trail = q('.hp i'),
       energy = q('.energy i'),
       arc = q('path'),
-      stamina = q('.avatar i'),
+      stamina = q('.stamina'),
       pips = q('b'),
       meter = q('.charge'),
       mark = q('u'),
