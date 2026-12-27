@@ -5,8 +5,15 @@ import { phone, touchScreen } from '../device'
 import { initialStep, phoneTier, testTier, type Lite } from './tier'
 import { meter, countDraw } from './meter'
 import { steps, Pace } from './pace'
+import { PhonePace } from './phone'
 
-export function createStage(canvas: HTMLCanvasElement): Stage {
+interface GameStage extends Stage {
+  pacing?: PhonePace
+  observe(fighting: boolean): void
+  cut(): void
+}
+
+export function createStage(canvas: HTMLCanvasElement): GameStage {
   const renderer = new T.WebGLRenderer({ canvas, powerPreference: 'high-performance', antialias: false })
   const gl = renderer.getContext()
   const debug = gl.getExtension('WEBGL_debug_renderer_info')
@@ -232,7 +239,22 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     glow.setSize(Math.ceil(canvas.width / 8), Math.ceil(canvas.height / 8))
     u.pixel.value.set(1 / canvas.width, 1 / canvas.height)
   }
-  const stage: Stage = {
+  function changeStep(next: number) {
+    if (!auto || next === rung) return
+    const start = performance.now()
+    rung = next
+    stage.quality = steps[rung][0]
+    remember(rung)
+    resize()
+    measured('picture-resize', start)
+  }
+  const stage: GameStage = {
+    observe(fighting) {
+      stage.pacing?.observe(meter, rung, fighting)
+    },
+    cut() {
+      if (stage.pacing) changeStep(stage.pacing.next(rung, true))
+    },
     renderer,
     scene,
     camera,
@@ -245,6 +267,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       rung = q === 'low' ? 1 : q === 'high' ? 5 : auto ? settled() : 4
       stage.quality = steps[rung][0]
       pace = new Pace()
+      stage.pacing = phone || forced !== undefined ? new PhonePace(hardware) : undefined
       resize()
     },
     async warm() {
@@ -294,15 +317,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     render(dt) {
       if (lost) return
       const begin = performance.now()
-      if (auto && dt > 0) {
-        const next = pace.sample(rung, dt)
-        if (next !== rung) {
-          rung = next
-          stage.quality = steps[rung][0]
-          remember(rung)
-          resize()
-        }
-      }
+      if (auto && dt > 0) changeStep(stage.pacing ? stage.pacing.next(rung, false) : pace.sample(rung, dt))
       renderer.info.reset()
       const post = chain
       const page = fx.aperture && target.samples && !depthCopies ? plain : target

@@ -1,8 +1,9 @@
 /** Wires the modules together: boot, menus, match flow, the frame loop. */
-import { STEP, type ArenaId, type ArenaView, type FightChoice, type Director, type FighterId, type FighterState, type FighterView, type GameEvent, type Match, type MatchConfig, type ResultInfo, type Settings } from './contract'
+import { STEP, type ArenaId, type ArenaView, type FightChoice, type Director, type FighterId, type FighterState, type FighterView, type GameEvent, type MatchState, type Match, type MatchConfig, type ResultInfo, type Settings } from './contract'
 import { FIGHTERS } from './data'
 import { createLadder, ladderFight, ladderResult, type Ladder } from './ladder'
 import { countFrame, meter } from './render/meter'
+import { contact, contactPose } from './render/contact'
 import { testTier } from './render/tier'
 import { createStage } from './render'
 import { loadArena } from './arena'
@@ -216,6 +217,7 @@ function toMenu() {
   cut = null
   match = null; config = null; paused = false; ladder = null
   flow = 'menu'
+  resetPicture()
   applyQuality()
   audio.setTimeScale(1)
   audio.setMusic('title')
@@ -250,6 +252,8 @@ function loadFight(next: MatchConfig) {
   flow = 'loading'
   match = null; paused = false; cut = null; finisher = ''
   applyQuality()
+  resetPicture()
+  stage.cut()
   ui.subtitle(null)
   performance.mark('fight-request')
   ui.show('loading'); ui.progress(0)
@@ -269,6 +273,7 @@ function startFight() {
   const phone = ui.phones?.fight
   phone?.finishWalkout()
   match = phone?.sync.match ?? createMatch(config!)
+  resetPicture()
   accumulator = 0; koTimer = 0
   input.clear()
   input.versus = !phone && config!.mode === 'versus'
@@ -307,6 +312,7 @@ function endReplay(covered = false) {
     const phone = ui.phones?.fight
     if (phone) phone.sync.ready()
     else while (match!.state.phase === 'roundEnd') match!.step(input.read(0), 0)
+    resetPicture()
     accumulator = 0
     input.clear()
     flow = 'match'
@@ -375,12 +381,12 @@ function frame(now: number) {
   const raw = Math.max(0, (now - last) / 1000)
   last = now
   step(Math.min(raw, .1), raw)
-  countFrame(now, begin)
+  if (countFrame(now, begin) && !paused && !frozen && flow !== 'loading') stage.observe(flow === 'match')
 }
 // A presentation clock survives the terminal rules state and the wipe.
 // Finish the actual attack and land airborne fighters before changing stance.
-function poseSide(i: number, dt: number) {
-  const m = match!.state, s = m.fighters[i], v = views[i]
+function poseSide(m: MatchState, i: number, dt: number) {
+  const s = m.fighters[i], v = views[i]
   if (m.phase === 'ko' || m.phase === 'roundEnd' || m.phase === 'matchEnd') {
     const down = knockout && !s.hp
     const ready = down ? elapsed >= .8 : s.grounded && (!s.attack || s.attack.u >= .98 || elapsed >= .7)
@@ -406,9 +412,29 @@ function poseSide(i: number, dt: number) {
 }
 
 const pending: GameEvent[] = []
-function step(raw: number, wall = raw) {
-  ui.update(raw)
-  if (flow === 'loading') return // warm-up owns the renderer and the changing scene
+let crossing: MatchState | undefined
+let pictureTime = 0, poseTime = 0, lastScale = 1
+const readLocal = () => input.read(0)
+function queue(events: GameEvent[]) {
+  if (events.length) pending.push(...events)
+}
+function resetPicture() {
+  pending.length = 0
+  crossing = undefined
+  pictureTime = poseTime = 0
+  lastScale = 1
+}
+
+function step(delta: number, wall = delta) {
+  if (flow === 'loading') { ui.update(delta); return }
+  const draw = stage.pacing?.draw(wall) ?? true
+  pictureTime += delta
+  const raw = Math.min(.1, pictureTime)
+  if (draw) {
+    pictureTime = 0
+    ui.update(raw)
+    if ((flow as Flow) === 'loading') return
+  }
   const phone = ui.phones?.fight
   if (phone && (phone.paused || document.hidden)) {
     if (!frozen) {
@@ -416,6 +442,7 @@ function step(raw: number, wall = raw) {
       if (match) for (const side of [0, 1] as const) audio.event({ type: 'chargeCancel', side }, match.state)
     }
     frozen = true
+    if (!draw) return
     audio.update(raw, 0)
     // A remote pause can arrive while the knockout is on screen. Keep
     // scenery alive behind the notice without advancing either fighter,
@@ -428,20 +455,26 @@ function step(raw: number, wall = raw) {
     return
   }
   if (frozen) { frozen = false; input.clear() }
-  if (paused) { audio.update(raw, 0); stage.render(0); return }
-  clock += raw
-  if (cut && (cut.wait -= raw) <= 0) { const { go } = cut; cut = null; go() }
-  if (director.inset && ui.inset) Object.assign(director.inset, ui.inset)
-  const state = match?.state ?? null
-  const scale = director.update(raw, flow === 'match' || flow === 'ko' ? state : null)
-  if (state && (flow === 'match' || flow === 'ko')) {
-    const dt = raw * scale
+  if (paused) {
+    if (draw) { audio.update(raw, 0); stage.render(0) }
+    return
+  }
+  clock += delta
+  if (draw && cut && (cut.wait -= raw) <= 0) { const { go } = cut; cut = null; stage.cut(); go() }
+  const live = flow === 'match' || flow === 'ko' ? match?.state : null
+  if (!draw && !live) return
+  if (draw && director.inset && ui.inset) Object.assign(director.inset, ui.inset)
+  if (draw) lastScale = director.update(raw, crossing ?? live ?? null)
+  const scale = lastScale
+  if (live) {
+    // The display gate never gates the rules clock, input, or network.
+    poseTime += delta * scale
     if (phone) {
       const sync = phone.sync
       // The last round has a second boundary (matchEnd) after roundEnd.
       // Only play its replay once, after the final hash is confirmed.
       if (sync.status === 'round' && decided()) sync.ready()
-      if (phone.canPlay) sync.frame(wall, () => input.read(0), director.cameraYaw, scale, events => pending.push(...events))
+      if (phone.canPlay) sync.frame(wall, readLocal, director.cameraYaw, scale, queue)
     } else {
       // Camera and cloth use bounded deltas. Rules keep elapsed foreground
       // time, including ticks deferred to show a contact at its exact pose.
@@ -449,7 +482,7 @@ function step(raw: number, wall = raw) {
       accumulator = Math.min(.5, accumulator + Math.min(wall, .5) * scale)
       let budget = 24
       // The round-end pose holds until the wipe has covered it.
-      while (scale > 0 && budget-- > 0 && accumulator + 1e-10 >= STEP && !(cut && state.phase === 'roundEnd' && state.phaseTime > 0.86)) {
+      while (scale > 0 && budget-- > 0 && accumulator + 1e-10 >= STEP && !(cut && live.phase === 'roundEnd' && live.phaseTime > 0.86)) {
         accumulator -= STEP
         match!.step(input.read(0), director.cameraYaw, config!.mode === 'versus' ? input.read(1) : undefined)
         // Present the exact crossing before advancing the next tick, even
@@ -458,10 +491,18 @@ function step(raw: number, wall = raw) {
         if (events.length) {
           if (events.some(e => e.type === 'ko' || e.type === 'timeUp')) recordDecision(match!, current!.mode)
           pending.push(...events)
-          if (events.some(e => e.type === 'hit' || e.type === 'block' || e.type === 'grab' || e.type === 'parry')) break
+          if (events.some(contact)) break
         }
       }
     }
+    if (!draw) {
+      if (!crossing && pending.some(contact)) crossing = contactPose(live)
+      return
+    }
+    const state = crossing ?? live
+    crossing = undefined
+    const dt = poseTime
+    poseTime = 0
     const [a,b] = state.fighters
     if (dt > 0) {
       // Resolve the receiving stance before aiming the blow at it.
@@ -473,8 +514,8 @@ function step(raw: number, wall = raw) {
         recovery.fill(-1)
         for (const s of state.fighters) finishing[s.side] = { ...s, attack: s.attack && { ...s.attack } }
       } else if (state.phase !== 'fight' && state.phase !== 'intro') elapsed += dt
-      poseSide(first, dt)
-      poseSide(1-first, dt)
+      poseSide(state, first, dt)
+      poseSide(state, 1-first, dt)
     }
     for (const e of pending) {
       if (e.type === 'hit' || e.type === 'block') {

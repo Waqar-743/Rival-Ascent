@@ -35,7 +35,7 @@ export function countFrame(now: number, begin: number) {
     }
     last = now
   }
-  if (now - start < 1000) return
+  if (now - start < 1000) return false
   Object.assign(meter, picture)
   meter.fps = frames * 1000 / (now - start)
   meter.jsMs = script / Math.max(1, frames)
@@ -45,4 +45,5 @@ export function countFrame(now: number, begin: number) {
   meter.worstMs = worst
   start = now
   frames = script = drawing = 0
+  return true
 }
