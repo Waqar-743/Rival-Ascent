@@ -10,7 +10,29 @@ export interface FloorOptions {
   edge?: [number, number]
 }
 /** Photographed ground: one picture of the whole ring, sharpened up close by a small repeating relief, with live shadows. */
-export function floor(macro: T.Texture, detail: T.Texture, info: Light, time: T.IUniform<number>, feet: T.Vector3[], o: FloorOptions = {}) {
+export function floor(macro: T.Texture, detail: T.Texture | null, info: Light, time: T.IUniform<number>, feet: T.Vector3[], o: FloorOptions = {}) {
+  // The effects stream already draws a soft patch at each hip and foot.
+  // Use a single baked floor sample under those patches without a shadow map.
+  if (!detail) {
+    const [inner, outer] = o.edge ?? [10.2, 11.7]
+    const material = new T.ShaderMaterial({
+      transparent: true,
+      uniforms: { macro: { value: macro }, lampAt: lamp.at, lampGlow: lamp.glow },
+      vertexShader: `varying vec2 p;void main(){
+        p=vec2(position.x,-position.y);
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+      fragmentShader: `varying vec2 p;uniform sampler2D macro;uniform vec3 lampAt,lampGlow;
+      void main(){
+        vec3 c=texture2D(macro,vec2(.5+p.x/24.,.5-p.y/24.)).rgb;
+        vec2 d=p-lampAt.xz;
+        c+=c*lampGlow*(.25/(dot(d,d)+lampAt.y*lampAt.y+.25));
+        gl_FragColor=vec4(c,1.-smoothstep(${inner.toFixed(2)},${outer.toFixed(2)},length(p)));
+        #include <colorspace_fragment>
+      }`,
+    })
+    return groundMesh(material, outer)
+  }
   const material = new T.ShadowMaterial({ transparent: true, fog: false })
   const [e0, e1] = o.edge ?? [10.2, 11.7],
     sky = ambient(info.amb, 0, 1, 0),
@@ -53,9 +75,13 @@ export function floor(macro: T.Texture, detail: T.Texture, info: Light, time: T.
   gl_FragColor=vec4(c,1.-smoothstep(${e0.toFixed(2)},${e1.toFixed(2)},r+(k.g-1.)*.55));`)
   }
   material.customProgramCacheKey = () => 'floor' + info.tile + (info.mix ?? 1) + (info.ringw ?? 0) + (o.extra ?? '') + e0
-  const mesh = new T.Mesh(new T.CircleGeometry(e1 + 0.4, 72), material)
+  return groundMesh(material, e1)
+}
+
+function groundMesh(material: T.Material, outer: number) {
+  const mesh = new T.Mesh(new T.CircleGeometry(outer + 0.4, 72), material)
   mesh.rotation.x = -Math.PI / 2
-  mesh.receiveShadow = true
+  mesh.receiveShadow = material instanceof T.ShadowMaterial
   mesh.name = 'Ground'
   mesh.renderOrder = -10 // first of the see-through things, right after the backdrop
   return mesh

@@ -14,15 +14,17 @@ import { audience, scenes } from './scenes'
  */
 export async function loadArena(id: ArenaId, stage: Stage, smallTextures = false): Promise<ArenaView> {
   const { renderer, scene } = stage,
-    set = scenes[id]
-  const image = (name: string, options = {}) => picture(name, renderer, { small: smallTextures, ...options })
-  const [data, sky, ground, relief, people, atlas] = await Promise.all([
+    set = scenes[id],
+    lite = scene.userData.lite ?? 0
+  const image = (name: string, options = {}) => picture(name, renderer, { small: smallTextures || !!lite, lite, ...options })
+  const [data, sky, ground, relief, people, atlas, activateEffects] = await Promise.all([
     pack(id),
     image(id + '-sky', { mips: false, wrap: true }),
     image(id + '-floor'),
-    image(id + '-detail', { wrap: true }),
+    lite === 2 ? null : image(id + '-detail', { wrap: true }),
     image('crowd'),
     has(id + '-props.avif') ? image(id + '-props') : null,
+    scene.userData.prepareEffects?.(lite) as Promise<() => void> | undefined,
   ])
   const { info } = data,
     group = new T.Group(),
@@ -31,11 +33,11 @@ export async function loadArena(id: ArenaId, stage: Stage, smallTextures = false
     feet = contacts()
   let seed = 7347
   const rnd = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
-  let light = environment(data, renderer)
+  let light = lite ? null : environment(data, renderer)
 
   const toSun = new T.Vector3(...(info.sun as [number, number, number])).normalize()
   const sun = new T.DirectionalLight(new T.Color(...(info.esun as [number, number, number])), 1)
-  sun.castShadow = true
+  sun.castShadow = lite !== 2
   const shadow = sun.shadow
   Object.assign(shadow.camera, { left: -6, right: 6, bottom: -6, top: 6, near: 0.1, far: 30 })
   shadow.camera.updateProjectionMatrix()
@@ -43,10 +45,11 @@ export async function loadArena(id: ArenaId, stage: Stage, smallTextures = false
   shadow.normalBias = 0.018
   shadow.radius = 1.6
 
-  const places = audience(set, rnd)
-  const view = backdrop(sky, data, { clock: time, cheer: energy }, set.sky, smallTextures)
-  const folk = crowd(people, info, time, energy, set.cast, rnd, places)
-  const setPieces = atlas ? props(atlas, data, time) : null
+  const all = audience(set, rnd)
+  const places = lite === 2 ? all.filter((_, i) => i % 3 === 0) : all
+  const view = backdrop(sky, data, { clock: time, cheer: energy }, lite ? '' : set.sky, smallTextures || !!lite, lite)
+  const folk = crowd(people, info, time, energy, set.cast, rnd, places, lite)
+  const setPieces = atlas ? props(atlas, data, time, lite) : null
   const pools = new Array<{ x: number; z: number; r: number }>(places.length)
   for (let i = 0; i < places.length; i++) pools[seat(i, places.length)] = { x: places[i].x, z: places[i].z, r: .34 }
   const shade = shadows(info, [
@@ -59,9 +62,22 @@ export async function loadArena(id: ArenaId, stage: Stage, smallTextures = false
   if (setPieces) group.add(setPieces.group)
   const animate = set.life?.({ group, info, time, energy, rnd, pieces: setPieces?.pieces ?? {} })
   const small = group.children.filter((o): o is T.InstancedMesh => o.name === 'Drift' && o instanceof T.InstancedMesh)
-  const full = small.map((m) => m.count)
-
   const shafts = group.getObjectByName('Shafts')
+  if (lite) {
+    // These meshes have never reached WebGL. Keep them out of warm-up too.
+    shafts?.removeFromParent()
+    while (small.length > 1) small.pop()!.removeFromParent()
+    if (lite === 2) sun.position.copy(toSun).multiplyScalar(14)
+  }
+  const full = small.map(m => m.count)
+  // The wind and the moving props use uniforms and instance matrices.
+  group.traverse(o => {
+    if (lite === 2 || (o !== sun && o !== sun.target)) {
+      o.updateMatrix()
+      o.matrixAutoUpdate = false
+    }
+  })
+  let skipLife = false, elapsed = 0
   let skipShadow = false
   let motion = 0,
     thrust = 0,
@@ -73,8 +89,34 @@ export async function loadArena(id: ArenaId, stage: Stage, smallTextures = false
     def: ARENAS[id],
     entrance: { from: { x: 0, y: 0, z: 9 }, to: { x: 0, y: 0, z: 5.8 } },
     update(_t, dt, camera, excitement) {
-      if (scene.environment !== light.texture) scene.environment = light.texture
+      if (scene.userData.activeEffects !== activateEffects) {
+        activateEffects?.()
+        scene.userData.activeEffects = activateEffects
+      }
+      scene.environment = light?.texture ?? null
       if (scene.fog) scene.fog = null
+      const calm = group.userData.reducedMotion as boolean | undefined
+      const step = calm ? dt * 0.12 : dt
+      motion += step
+      elapsed += step
+      surge = Math.max(surge * Math.exp(-dt * 2.7), Math.min(1, (excitement - energy.value) * 3.2))
+      thrust += (surge - thrust) * (1 - Math.exp(-dt * 6))
+      const emergency = scene.userData.emergency
+      folk.count = lite === 2 ? places.length : lite || emergency ? Math.ceil(places.length / 2) : places.length
+      shade.count = fixedShade + folk.count
+      if (shafts && !lite) shafts.visible = !emergency
+      for (let i = 0; i < small.length; i++) {
+        small[i].visible = !calm && !emergency
+        small[i].count = Math.ceil(full[i] * (lite === 2 ? .1 : lite ? .22 : stage.quality === 'low' ? .4 : 1))
+      }
+      if (!skipLife || !dt) {
+        time.value = motion
+        energy.value = calm ? 0.1 : excitement
+        animate?.(motion, elapsed, energy.value, calm ? 0 : thrust)
+        elapsed = 0
+      }
+      skipLife = !!lite && !skipLife
+      if (lite === 2) return
       let found = 0
       anchor.set(0, 0, 0)
       for (const obj of scene.children) {
@@ -85,32 +127,18 @@ export async function loadArena(id: ArenaId, stage: Stage, smallTextures = false
         }
       }
       for (let i = found; i < 2; i++) feet[i].set(100, 0, 100)
-      const calm = group.userData.reducedMotion as boolean | undefined
-      const step = calm ? dt * 0.12 : dt
-      motion += step
-      surge = Math.max(surge * Math.exp(-dt * 2.7), Math.min(1, (excitement - energy.value) * 3.2))
-      thrust += (surge - thrust) * (1 - Math.exp(-dt * 6))
-      time.value = motion
-      energy.value = calm ? 0.1 : excitement
-      const emergency = scene.userData.emergency
-      folk.count = emergency ? Math.ceil(places.length / 2) : places.length
-      shade.count = fixedShade + folk.count
-      if (shafts) shafts.visible = !emergency
-      for (let i = 0; i < small.length; i++) {
-        small[i].visible = !calm && !emergency
-        small[i].count = stage.quality === 'low' ? Math.ceil(full[i] * .4) : full[i]
-      }
-      animate?.(motion, step, energy.value, calm ? 0 : thrust)
-      camera.getWorldDirection(direction)
       if (found) anchor.divideScalar(found)
-      else anchor.copy(camera.position).addScaledVector(direction, Math.min(8, Math.max(2, (camera.position.y - 0.85) / Math.max(0.1, -direction.y))))
+      else {
+        camera.getWorldDirection(direction)
+        anchor.copy(camera.position).addScaledVector(direction, Math.min(8, Math.max(2, (camera.position.y - 0.85) / Math.max(0.1, -direction.y))))
+      }
       anchor.y = 0
       // Retain the last projected shadow between updates. Contact patches
       // still follow both feet on every frame. Keep the same PCF program.
-      shadow.autoUpdate = !emergency
-      shadow.needsUpdate = !emergency || !skipShadow || !shadow.map
-      skipShadow = emergency && shadow.needsUpdate
-      const size = emergency ? 384 : stage.quality === 'low' ? 512 : stage.quality === 'medium' ? 1024 : 2048
+      shadow.autoUpdate = !lite && !emergency
+      shadow.needsUpdate = shadow.autoUpdate || !skipShadow || !shadow.map
+      skipShadow = !shadow.autoUpdate && shadow.needsUpdate
+      const size = lite || emergency ? 384 : stage.quality === 'low' ? 512 : stage.quality === 'medium' ? 1024 : 2048
       if (shadow.mapSize.x !== size) {
         shadow.mapSize.set(size, size)
         shadow.needsUpdate = true // Three resizes the existing target on this pass
@@ -122,12 +150,14 @@ export async function loadArena(id: ArenaId, stage: Stage, smallTextures = false
     },
     async refresh() {
       for (const map of [sky, ground, relief, people, atlas]) await map?.userData.fill()
-      light.dispose()
-      light = environment(data, renderer)
+      if (light) {
+        light.dispose()
+        light = environment(data, renderer)
+      }
     },
     dispose() {
       group.removeFromParent()
-      if (scene.environment === light.texture) scene.environment = null
+      if (scene.environment === light?.texture) scene.environment = null
       group.traverse((o) => {
         if (o instanceof T.Mesh) {
           o.geometry.dispose()
@@ -137,7 +167,7 @@ export async function loadArena(id: ArenaId, stage: Stage, smallTextures = false
         }
       })
       shadow.dispose()
-      light.dispose()
+      light?.dispose()
       for (const map of [sky, ground, relief, people, atlas]) map?.dispose()
     },
   }

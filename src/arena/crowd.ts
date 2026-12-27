@@ -9,7 +9,7 @@ const PEOPLE = 20,
 export const seat = (i: number, total: number) => (i >> 1) + (i % 2) * Math.ceil(total / 2)
 
 /** Real-looking spectators: photographed people in four poses, always turned to the lens and moved in the shader. */
-export function crowd(map: T.Texture, info: Light, time: T.IUniform<number>, energy: T.IUniform<number>, cast: number[], rnd: () => number, places: { x: number; y: number; z: number }[]) {
+export function crowd(map: T.Texture, info: Light, time: T.IUniform<number>, energy: T.IUniform<number>, cast: number[], rnd: () => number, places: { x: number; y: number; z: number }[], lite = 0) {
   const quad = new T.PlaneGeometry(0.88, 2.35)
   quad.translate(0, 1.175 - 0.075, 0)
   const who = new Float32Array(places.length * 4),
@@ -35,12 +35,13 @@ void main(){
   vec3 w=base+vec3(to.y,0.,-to.x)*q.x+vec3(0.,q.y+hop,0.);
   vec2 cell=vec2(1./${PEOPLE}.,1./${POSES}.);
   a=(vec2(who.x,${POSES - 1}.-old)+uv)*cell;b=(vec2(who.x,${POSES - 1}.-now)+uv)*cell;
+  ${lite ? 'a=mix(a,b,step(.5,mixer));' : ''}
   light=lit*(.74+.26*smoothstep(-.1,1.1,q.y));
   gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);
 }`,
       fragmentShader: `uniform sampler2D map;uniform float edge;varying vec2 a,b;varying float mixer;varying vec3 light;${film}
 void main(){
-  vec4 c=mix(texture2D(map,a),texture2D(map,b),mixer);
+  vec4 c=${lite ? 'texture2D(map,a)' : 'mix(texture2D(map,a),texture2D(map,b),mixer)'};
   float cover=(c.a-.45)/max(fwidth(c.a),.001)+.5;
   if(cover<edge)discard;
   gl_FragColor=vec4(film(c.rgb*light),clamp(cover,0.,1.));

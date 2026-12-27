@@ -104,11 +104,11 @@ export const scenes: Record<ArenaId, Scene> = {
     floor: {
       extra: 'float hot=smoothstep(.10,.42,c.r-c.b*1.6-c.g*.35);c*=1.+hot*(.20*sin(clock*1.4+p.x*1.7+sin(p.y*1.1))+.14*sin(clock*2.9+p.y*3.1)+.35*cheer);',
     },
-    life({ group, info, time, energy, rnd, pieces }) {
+    life({ group, info, time, energy, rnd }) {
       group.add(
         drift({ kind: 'ember', count: 210, size: [0.012, 0.026], wind: [0.35, 0.75, 0.1], swirl: 0.6, range: [10, 2.7, 10], tones: [[2.6, 0.62, 0.08], [2.2, 0.32, 0.03]] }, info, time, rnd),
       )
-      const bowls = pieces.brazier?.data
+      const bowls = info.pieces?.find(p => p.name === 'brazier')
       const fires = (bowls?.spots ?? [40, -40, 140, -140].map((a) => { const q = polar(a, 7.9); return [q.x, 0, q.z, 0, 1] })).map(([x, y, z, , s]) => ({ x, y: y + (bowls ? bowls.size[1] * 0.52 * Math.abs(s) : 0.05), z, w: 0.85, h: 1.25 }))
       group.add(flames(time, energy, fires))
     },
@@ -121,13 +121,15 @@ export const scenes: Record<ArenaId, Scene> = {
       const balloons = [pieces.balloon_a, pieces.balloon_b].filter((b): b is Piece => !!b)
       const rest = balloons.map((b) => b.data.spots!.map((s) => [...s]))
       return (t, _dt, cheer) => {
-        balloons.forEach((b, k) =>
-          rest[k].forEach(([x, y, z, yaw, s], i) => {
+        for (let k = 0; k < balloons.length; k++) {
+          const b = balloons[k]
+          for (let i = 0; i < rest[k].length; i++) {
+            const [x, y, z, yaw, s] = rest[k][i]
             const a = t * 0.05 + i * 2.1 + k * 1.3,
               d = max(12, Math.hypot(x, z)) * 0.07
             b.place(i, x + sin(a) * d, y + sin(t * 0.21 + i * 1.7 + k) * 0.6 * s + cheer * 0.5 + cos(a * 0.7) * d * 0.3, z + cos(a * 0.8) * d * 0.4, yaw + t * 0.03 + i, s, 0, 0.02 * sin(t * 0.5 + i))
-          }),
-        )
+          }
+        }
       }
     },
   },
@@ -177,6 +179,7 @@ export const scenes: Record<ArenaId, Scene> = {
       orca.mesh.visible = false
       return (_t, dt, _cheer, hit) => {
         spray.age.value += dt
+        spray.mesh.visible = spray.age.value < 1.7
         next -= dt * (1 + hit * 5)
         if (next < 0 && air < 0) {
           air = 0
@@ -185,6 +188,7 @@ export const scenes: Record<ArenaId, Scene> = {
           spray.at.value.set(ox - long * 0.42, sea, oz)
           spray.size.value = 1.5
           spray.age.value = 0
+          spray.mesh.visible = true
         }
         if (air < 0) return
         // a clean arc out of the water and back, nose always along the path
@@ -196,6 +200,7 @@ export const scenes: Record<ArenaId, Scene> = {
           spray.at.value.set(ox + long * 0.5, sea, oz)
           spray.size.value = 2.1
           spray.age.value = 0
+          spray.mesh.visible = true
         }
         if (air >= 1.05) {
           air = -1
@@ -219,7 +224,10 @@ export const scenes: Record<ArenaId, Scene> = {
       let turn = 0
       return (_t, dt, cheer, hit) => {
         turn += dt * (0.42 + 0.25 * cheer + 0.5 * hit)
-        home.forEach(([x, y, z, yaw, s], i) => sails.place(i, x, y, z, yaw, s, 0, -turn * (1 - i * 0.13) + i * 0.7))
+        for (let i = 0; i < home.length; i++) {
+          const [x, y, z, yaw, s] = home[i]
+          sails.place(i, x, y, z, yaw, s, 0, -turn * (1 - i * 0.13) + i * 0.7)
+        }
       }
     },
   },

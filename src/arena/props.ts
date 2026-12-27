@@ -32,7 +32,7 @@ function card(map: T.Texture, clock: T.IUniform<number>, sway: boolean, water?: 
   return m
 }
 /** All set pieces of one place share one picture. */
-export function props(map: T.Texture, p: Pack, time: T.IUniform<number>) {
+export function props(map: T.Texture, p: Pack, time: T.IUniform<number>, lite = 0) {
   const group = new T.Group(),
     pieces: Record<string, Piece> = {},
     made: Record<string, T.MeshBasicMaterial> = {}
@@ -41,6 +41,9 @@ export function props(map: T.Texture, p: Pack, time: T.IUniform<number>) {
     return (made[`${d.card}${water}`] ??= d.card ? card(map, time, d.card === 1, water) : new T.MeshBasicMaterial({ map, side: T.DoubleSide }))
   }
   const o = new T.Object3D()
+  // Static atlas cards can share one draw. Give each vertex the centre
+  // of its card so the whole group still turns to face the camera.
+  const centres: number[] = [], corners: number[] = [], pixels: number[] = [], faces: number[] = []
   for (const data of p.info.pieces ?? []) {
     const xyz = new Uint16Array(slice(p, data.at, data.count * 12)),
       g = new T.BufferGeometry()
@@ -56,6 +59,18 @@ export function props(map: T.Texture, p: Pack, time: T.IUniform<number>) {
     g.setAttribute('uv', new T.BufferAttribute(uv, 2, true))
     g.setIndex(new T.BufferAttribute(new Uint16Array(slice(p, data.faces, data.indices * 2)), 1))
     const spots = data.spots?.length ? data.spots : [[0, 0, 0, 0, 1]]
+    if (lite && data.card && !data.cut && !/^(balloon_|cabin$)/.test(data.name)) {
+      for (const [x, y, z, , scale = 1] of spots) {
+        const start = centres.length / 3
+        for (let i = 0; i < data.count; i++) {
+          centres.push(x, y, z)
+          corners.push(at[3*i] * scale, at[3*i+1] * Math.abs(scale))
+          pixels.push(uv[2*i], uv[2*i+1])
+        }
+        for (const index of g.index!.array) faces.push(start + index)
+      }
+      continue
+    }
     const mesh = new T.InstancedMesh(g, material(data), spots.length)
     mesh.name = data.name
     if (data.card) mesh.onBeforeRender = soften
@@ -75,6 +90,22 @@ export function props(map: T.Texture, p: Pack, time: T.IUniform<number>) {
     }
     spots.forEach(([x, y, z, yaw = 0, scale = 1], i) => piece.place(i, x, y, z, yaw, scale))
     pieces[data.name] = piece
+    group.add(mesh)
+  }
+  if (faces.length) {
+    const g = new T.BufferGeometry()
+    g.setAttribute('position', new T.Float32BufferAttribute(centres, 3))
+    g.setAttribute('corner', new T.Float32BufferAttribute(corners, 2))
+    g.setAttribute('uv', new T.Uint16BufferAttribute(pixels, 2, true))
+    g.setIndex(faces)
+    const mesh = new T.Mesh(g, new T.MeshBasicMaterial({ map, side: T.DoubleSide, alphaTest: .42 }))
+    mesh.material.onBeforeCompile = s => {
+      s.vertexShader = 'attribute vec2 corner;\n' + s.vertexShader.replace('#include <begin_vertex>', `
+        vec2 to=normalize(cameraPosition.xz-position.xz);
+        vec3 transformed=position+vec3(to.y*corner.x,corner.y,-to.x*corner.x);`)
+    }
+    mesh.name = 'Scenery'
+    mesh.frustumCulled = false
     group.add(mesh)
   }
   return { group, pieces }

@@ -59,15 +59,15 @@ function walls(far: Uint16Array, w: number, h: number) {
   return out.map(Math.exp)
 }
 /** The panorama on that ground and those walls: close trees slide past far hills. */
-export function backdrop(sky: T.Texture, p: Pack, uniforms: Record<string, T.IUniform>, extra = '', small = false) {
+export function backdrop(sky: T.Texture, p: Pack, uniforms: Record<string, T.IUniform>, extra = '', small = false, lite = 0) {
   const [w, h] = p.info.grid,
     far = new Uint16Array(slice(p, p.info.depthAt, w * h * 2)),
     first = 5
   // Retain the near-ground rows and all three cap rings. Above the horizon,
   // two-degree intervals suffice for the smaller panorama.
-  const stride = small ? 2 : 1, columns = w / stride
+  const stride = lite ? 4 : small ? 2 : 1, columns = w / stride
   const rings = Array.from({ length: h - first + 3 }, (_, i) => i + first)
-    .filter(j => !small || j < 16 || j >= h - 1 || j % 2 === 0)
+    .filter(j => !small || j < 16 || j >= h - 1 || j % (lite ? 6 : 2) === 0)
   const rows = rings.length,
     at = new Float32Array((columns + 1) * rows * 3),
     uv = new Float32Array((columns + 1) * rows * 2),
