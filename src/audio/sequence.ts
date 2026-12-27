@@ -63,7 +63,7 @@ const names: Record<string, string> = {
   L: 'Defeat',
 }
 
-export function sequence(ctx: BaseAudioContext, buffer: AudioBuffer, dest: AudioNode, theme: Theme) {
+export function sequence(ctx: BaseAudioContext, buffer: AudioBuffer, dest: AudioNode, theme: Theme, lite = false) {
   const beat = 60 / bpm[theme],
     form = forms[theme],
     barLength = 4 * beat,
@@ -81,6 +81,12 @@ export function sequence(ctx: BaseAudioContext, buffer: AudioBuffer, dest: Audio
     high = false
   const notes = new Map<AudioBufferSourceNode, number>()
   function note(key: Instrument, time: number, level: number, pan = 0, pitch = 0, gate = 10, extra = false) {
+    if (lite) {
+      // Keep the lead and beat, omit the optional doubling and long drum tails.
+      if (extra || key === 'hat' || key === 'rim') return
+      pan = 0
+      if (battle) gate = Math.min(gate, beat * (key.startsWith('flute') ? 1.5 : key.startsWith('string') ? .7 : .42))
+    }
     const [offset, duration] = clips[key],
       rate = 2 ** (pitch / 12)
     const end = time + Math.min(gate, duration / rate)
@@ -198,15 +204,15 @@ export function sequence(ctx: BaseAudioContext, buffer: AudioBuffer, dest: Audio
       const m = motif[i]
       if (m < 0) continue
       const midi = 62 + m + (section === 'F' ? -12 : 0)
-      if (i > 0 && i % 6 === 0 && b % 2) lead(false, midi - 2, t - 0.045, 0.16, 0.25, 0.07)
+      if (!lite && i > 0 && i % 6 === 0 && b % 2) lead(false, midi - 2, t - 0.045, 0.16, 0.25, 0.07)
       lead(false, midi, t, i % 4 ? 0.245 : 0.325, 0.28 * flip, 0.72)
-      if ((build || section === 'E') && i >= 12) lead(false, midi, t + beat / 8, 0.18, -0.25, 0.19)
+      if (!lite && (build || section === 'E') && i >= 12) lead(false, midi, t + beat / 8, 0.18, -0.25, 0.19)
       if (battle && i % 4 === 0) lead(false, midi - 12, t + 0.012, 0.205, -0.49 * flip, 0.55, true)
     }
   }
   function update(intensity: number) {
     const next = intensity > (high ? 0.37 : 0.56)
-    if (next !== high) {
+    if (!lite && next !== high) {
       high = next
       accent.gain.setTargetAtTime(high ? 1 : 0, ctx.currentTime, 0.115)
     }

@@ -1,4 +1,5 @@
 import { sequence } from './sequence'
+import { meter } from '../render/meter'
 import type { AudioDirector, ArenaId, MusicState, FighterState, Vec3 } from '../contract'
 import { loadBytes, measured, releaseBytes } from '../assets'
 import fxUrl from './fx.mp3?url'
@@ -22,14 +23,15 @@ type Charge = { fighter: FighterState; osc: OscillatorNode; gain: GainNode; gree
 const clamp = (n: number) => Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0
 const surfaces = { harvest: 'earth', floe: 'ash', spire: 'stone', relay: 'earth', shrine: 'stone', fuji: 'earth', falls: 'earth', bluff: 'stone', cinder: 'ash' }
 
-export function createAudio(): AudioDirector {
-  return mixer()
+export function createAudio(tier = () => meter.lite): AudioDirector {
+  return mixer(undefined, tier)
 }
 
 // The lab injects an offline clock so it exercises the same graph and event logic.
-export function mixer(offline?: OfflineAudioContext) {
+export function mixer(offline?: OfflineAudioContext, tier = () => 0) {
   let ctx: BaseAudioContext, live: AudioContext | undefined, loading: Promise<void> | undefined
-  let master: GainNode, music: GainNode, sfx: GainNode, speech: GainNode, world: BiquadFilterNode
+  let master: GainNode, music: GainNode, sfx: GainNode, speech: GainNode, world: BiquadFilterNode | undefined
+  let lite = 0, ambienceArena: ArenaId | undefined
   let state: MusicState = 'off',
     arena: ArenaId = 'shrine',
     scale = 1,
@@ -75,6 +77,16 @@ export function mixer(offline?: OfflineAudioContext) {
     n.connect(dest)
     return n
   }
+  function effectsBus() {
+    if (lite) return sfx
+    if (!world) {
+      world = ctx.createBiquadFilter()
+      world.frequency.value = Math.min(1100 + 18900 * clamp(scale) ** 2, ctx.sampleRate * 0.49)
+      world.Q.value = -3
+      world.connect(sfx)
+    }
+    return world
+  }
   async function load(bank: Bank) {
     try {
       const bytes = await loadBytes(urls[bank])
@@ -118,10 +130,7 @@ export function mixer(offline?: OfflineAudioContext) {
     music.gain.value = clamp(volumes.music) * 0.82
     sfx.gain.value = clamp(volumes.sfx)
     speech.gain.value = clamp(volumes.voice)
-    world = ctx.createBiquadFilter()
-    world.frequency.value = Math.min(20000, ctx.sampleRate * 0.49)
-    world.Q.value = -3
-    world.connect(sfx)
+    lite = tier()
     if (live) {
       const follow = () => {
         if (document.hidden) void live?.suspend()
@@ -135,9 +144,8 @@ export function mixer(offline?: OfflineAudioContext) {
       follow()
     }
     await load('fx')
-    await Promise.all([load('voice'), load('score')])
+    await Promise.all([load('voice'), load('score'), load('beds')])
     sync()
-    if (waiting) await waiting
   }
   function stop(sound?: Sound, fade = 0.16) {
     if (!sound) return
@@ -150,13 +158,15 @@ export function mixer(offline?: OfflineAudioContext) {
     if (!b || !clip) return
     const fighter = bank === 'voice' && !Object.hasOwn(lines, key)
     const effect = bank === 'fx' || fighter
-    if (effect && active.size >= 22) {
+    const limited = effect || (lite > 0 && bank === 'beds' && !loop)
+    if (limited && active.size >= (lite === 2 ? 5 : lite ? 8 : 22)) {
       if (vol < 0.32) return
       const first = active.values().next().value!
-      stop(first, 0.018)
+      if (lite) first.src.stop()
+      else stop(first, 0.018)
       active.delete(first)
     }
-    const dest = bank === 'score' ? music : effect ? (spatial ? world : sfx) : bank === 'voice' ? speech : sfx
+    const dest = bank === 'score' ? music : effect ? (spatial ? effectsBus() : sfx) : bank === 'voice' ? speech : sfx
     const src = ctx.createBufferSource(),
       gain = ctx.createGain()
     src.buffer = b
@@ -173,13 +183,13 @@ export function mixer(offline?: OfflineAudioContext) {
     gain.gain.value = fade ? 0 : vol
     if (fade) smooth(gain.gain, vol, fade)
     src.connect(gain)
-    if (pan) {
+    if (pan && !lite) {
       const p = ctx.createStereoPanner()
       p.pan.value = pan
       gain.connect(p).connect(dest)
     } else gain.connect(dest)
     const sound = { src, gain, spatial }
-    if (effect) {
+    if (limited) {
       active.add(sound)
       src.onended = () => active.delete(sound)
     }
@@ -198,7 +208,8 @@ export function mixer(offline?: OfflineAudioContext) {
   }
   // Tuned partials over the existing recorded effects. Keep these off the voice bus.
   function chime(start: number, end: number, delay: number, duration: number, volume: number) {
-    const osc = ctx.createOscillator(), envelope = bus(world), at = ctx.currentTime + delay
+    if (lite) return
+    const osc = ctx.createOscillator(), envelope = bus(effectsBus()), at = ctx.currentTime + delay
     osc.frequency.setValueAtTime(start, at)
     osc.frequency.exponentialRampToValueAtTime(end, at + duration)
     envelope.gain.setValueAtTime(0, at)
@@ -209,24 +220,29 @@ export function mixer(offline?: OfflineAudioContext) {
     osc.start(at)
     osc.stop(at + duration)
   }
-  let waiting: Promise<void> | undefined
-  async function environment() {
-    await (waiting ??= load('beds'))
-    if (state === 'off' || state === 'title' || state === 'select') return
-    if (!ambience) ambience = landscape(ctx, sfx, arena) ?? play('beds', arena, 0.123, 0, 1, true, false, 0.45)
-    if (!crowd) crowd = play('beds', 'crowd', 0.112, 0, 1, true, false, 0.5)
-  }
   function sync() {
     if (!ctx) return
     song?.stop()
     song = undefined
-    if (state !== 'off' && buffers.score) song = sequence(ctx, buffers.score, music, state)
-    stop(ambience, 0.45)
-    ambience = undefined
-    if (state === 'title' || state === 'select' || state === 'off') {
+    if (state !== 'off' && buffers.score) song = sequence(ctx, buffers.score, music, state, lite > 0)
+    const menu = state === 'title' || state === 'select' || state === 'off'
+    if (menu || ambienceArena !== arena) {
+      stop(ambience, 0.45)
+      ambience = undefined
+      ambienceArena = undefined
+    }
+    if (menu) {
       stop(crowd, 0.45)
       crowd = undefined
-    } else void environment()
+    } else if (buffers.beds) {
+      // Keep one soundscape through walkout, rounds and victory. Procedural
+      // wind alone generates 192,000 samples on the main thread.
+      if (!ambience && lite < 2) {
+        ambienceArena = arena
+        ambience = (lite ? undefined : landscape(ctx, sfx, arena)) ?? play('beds', arena, 0.123, 0, 1, true, false, 0.45)
+      }
+      crowd ??= play('beds', 'crowd', 0.112, 0, 1, true, false, 0.5)
+    }
   }
   function say(key: Call, priority = 1, life = 1.25) {
     if (!ctx || !Object.hasOwn(lines, key) || !Object.hasOwn(voice, key)) return
@@ -237,6 +253,7 @@ export function mixer(offline?: OfflineAudioContext) {
     if (queue.length > 4) queue.pop()
   }
   function panFor(p: Vec3) {
+    if (lite) return 0
     return Math.max(-0.82, Math.min(0.82, ((p.x - x) * Math.cos(yaw) - (p.z - z) * Math.sin(yaw)) * 0.22))
   }
   function clearCharge(i: number) {
@@ -250,7 +267,7 @@ export function mixer(offline?: OfflineAudioContext) {
   function charge(f: FighterState) {
     clearCharge(f.side)
     const osc = ctx.createOscillator(),
-      gain = bus(world)
+      gain = bus(effectsBus())
     gain.gain.value = 0
     osc.type = 'triangle'
     osc.connect(gain)
@@ -280,6 +297,17 @@ export function mixer(offline?: OfflineAudioContext) {
     },
     setMusic(s, a) {
       if (s === state && (!a || arena === a)) return
+      if (s === 'walkout' || s === 'fight' || s === 'title' || s === 'select') {
+        const next = tier()
+        if (lite !== next) {
+          lite = next
+          ambienceArena = undefined
+          if (lite && world) {
+            world.disconnect()
+            world = undefined
+          }
+        }
+      }
       lowHealth = false
       state = s
       arena = a ?? arena
@@ -306,8 +334,7 @@ export function mixer(offline?: OfflineAudioContext) {
     setTimeScale(v) {
       if (scale === v) return
       scale = v
-      if (!world) return
-      smooth(world.frequency, Math.min(ctx.sampleRate * 0.49, 1100 + 18900 * clamp(v) ** 2), 0.055)
+      if (world) smooth(world.frequency, Math.min(ctx.sampleRate * 0.49, 1100 + 18900 * clamp(v) ** 2), 0.055)
       for (const sound of active) if (sound.spatial) smooth(sound.src.detune, slowPitch(), 0.045)
     },
     ui(k) {
@@ -478,7 +505,10 @@ export function mixer(offline?: OfflineAudioContext) {
       smooth(speech.gain, clamp(volumes.voice))
       swell = Math.max(0, swell - dt * 0.45)
       song?.update(lowHealth ? 1 : excitement)
-      if (crowd) smooth(crowd.gain.gain, 0.112 + 0.032 * excitement + 0.069 * swell, 0.17)
+      if (crowd) {
+        const level = 0.112 + 0.032 * excitement + 0.069 * swell
+        smooth(crowd.gain.gain, lite ? Math.round(level * 200) / 200 : level, 0.17)
+      }
       for (let i = 0; i < 2; i++) {
         const q = charges[i]
         if (!q) continue
@@ -518,6 +548,6 @@ export function mixer(offline?: OfflineAudioContext) {
       if (bank === 'voice' && Object.hasOwn(lines, k)) say(k as Call, 4)
       else play(bank, k, 0.65)
     },
-    preload: () => (waiting ??= load('beds')),
+    preload: api.unlock,
   })
 }
