@@ -387,7 +387,14 @@ function step(raw: number, wall = raw) {
     }
     frozen = true
     audio.update(raw, 0)
-    if (!document.hidden) stage.render(0) // turning the phone clears the picture
+    // A remote pause can arrive while the knockout is on screen. Keep
+    // scenery alive behind the notice without advancing either fighter,
+    // the round, the replay tape or the transition to the next scene.
+    if (!document.hidden) {
+      clock += raw
+      arena?.update(clock, raw, stage.camera, excitement)
+      stage.render(0)
+    }
     return
   }
   if (frozen) { frozen = false; input.clear() }
