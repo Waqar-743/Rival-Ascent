@@ -24,8 +24,8 @@ export class PhonePace {
   private change = 0
   private ceiling: number
 
-  constructor(lite: Lite) {
-    this.limited = lite === 2
+  constructor(lite: Lite, previouslyLimited = false) {
+    this.limited = lite === 2 || previouslyLimited
     this.ceiling = lite === 2 ? 1 : lite === 1 ? 2 : 6
   }
 
@@ -38,7 +38,7 @@ export class PhonePace {
     // 3 ms of timestamp jitter is less than half a refresh even at 120 Hz.
     this.phase += dt
     if (this.phase < 1 / 30 - .003) return false
-    this.phase = dt > .05 ? 0 : this.phase - 1 / 30
+    this.phase = dt >= 1 / 30 ? 0 : this.phase - 1 / 30
     return true
   }
 
@@ -59,10 +59,8 @@ export class PhonePace {
     const fill = slow && fillLimited(cost)
     const severe = cost.fps < 26 && fill
     this.overloaded = severe ? this.overloaded + 1 : 0
-    if (this.limited && fill && cost.fps < 29 && rung > 0) {
-      this.ceiling = Math.min(this.ceiling, rung - 1)
-      this.change = -1
-    }
+    if (this.limited && fill && cost.fps < 29 && rung > 0) this.change = -1
+    else if (this.change < 0 && fighting) this.change = 0
     const headroom = fighting && hz >= 59 && misses <= 1 && cost.jsMs < 10 && cost.drawMs < 6
     if (fighting || slow) this.healthy = headroom ? this.healthy + 1 : 0
     if (!this.limited && this.healthy >= 15 && rung < this.ceiling) this.change = 1
@@ -78,6 +76,7 @@ export class PhonePace {
     }
     if (!this.change || !cut && this.overloaded < 2) return rung
     const next = Math.max(0, rung + this.change)
+    if (next < rung) this.ceiling = Math.min(this.ceiling, next)
     this.change = this.healthy = this.overloaded = 0
     return next
   }

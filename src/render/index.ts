@@ -13,7 +13,7 @@ interface GameStage extends Stage {
   cut(): void
 }
 
-export function createStage(canvas: HTMLCanvasElement): GameStage {
+export function createStage(canvas: HTMLCanvasElement, initial: Parameters<Stage['setQuality']>[0] = 'auto'): GameStage {
   const renderer = new T.WebGLRenderer({ canvas, powerPreference: 'high-performance', antialias: false, stencil: false, preserveDrawingBuffer: false })
   const gl = renderer.getContext() as WebGL2RenderingContext
   const unusedDepth = [gl.DEPTH_ATTACHMENT]
@@ -255,7 +255,14 @@ export function createStage(canvas: HTMLCanvasElement): GameStage {
     catch { return home() }
   }
   function remember(n: number) { try { localStorage.setItem(key(), String(n - 1)) } catch { /* storage blocked */ } }
-  let auto = true, lost = false, rung = settled(), pace = new Pace()
+  let auto = true, lost = false, rung = home(), pace = new Pace()
+  // Remember a failed 60 Hz attempt across launches, without synchronous
+  // storage writes in combat. The weakest tier starts at 30 regardless.
+  let savedLock = false
+  const lockKey = key() + ':lock30'
+  if (hardware === 1 && forced === undefined) {
+    try { savedLock = localStorage.getItem(lockKey) === '1' } catch { /* storage blocked */ }
+  }
   const sharpness = (n: number) => {
     const w = canvas.clientWidth || innerWidth,
       h = canvas.clientHeight || innerHeight
@@ -296,7 +303,12 @@ export function createStage(canvas: HTMLCanvasElement): GameStage {
       stage.pacing?.observe(meter, rung, fighting)
     },
     cut() {
-      if (stage.pacing) changeStep(stage.pacing.next(rung, true))
+      if (!stage.pacing) return
+      changeStep(stage.pacing.next(rung, true))
+      if (auto && hardware === 1 && forced === undefined && savedLock !== stage.pacing.limited) {
+        savedLock = stage.pacing.limited
+        try { localStorage.setItem(lockKey, savedLock ? '1' : '0') } catch { /* storage blocked */ }
+      }
     },
     renderer,
     scene,
@@ -308,11 +320,11 @@ export function createStage(canvas: HTMLCanvasElement): GameStage {
       auto = q === 'auto'
       const next = q === 'high' ? 0 : hardware
       if (lite !== next) tried = false
-      scene.userData.lite = lite = next
+      meter.lite = scene.userData.lite = lite = next
       rung = q === 'low' ? 1 : q === 'high' ? 5 : auto ? settled() : 4
       stage.quality = steps[rung][0]
       pace = new Pace()
-      stage.pacing = phone || forced !== undefined ? new PhonePace(hardware) : undefined
+      stage.pacing = phone || forced !== undefined ? new PhonePace(hardware, savedLock) : undefined
       resize()
     },
     async warm() {
@@ -399,6 +411,6 @@ export function createStage(canvas: HTMLCanvasElement): GameStage {
     resize()
     void Promise.resolve(stage.restored?.()).finally(() => (lost = false))
   })
-  resize()
+  stage.setQuality(initial)
   return stage
 }

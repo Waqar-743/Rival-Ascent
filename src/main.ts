@@ -40,8 +40,7 @@ try {
 } catch { /* storage blocked or corrupt */ }
 
 performance.mark('game-script')
-const stage = createStage(document.getElementById('view') as HTMLCanvasElement)
-stage.setQuality(settings.quality)
+const stage = createStage(document.getElementById('view') as HTMLCanvasElement, settings.quality)
 stage.restored = () => guard(async () => arena?.refresh())
 performance.mark('webgl-ready')
 const input = createInput(window)
@@ -218,6 +217,7 @@ function toMenu() {
   match = null; config = null; paused = false; ladder = null
   flow = 'menu'
   resetPicture()
+  stage.cut()
   applyQuality()
   audio.setTimeScale(1)
   audio.setMusic('title')

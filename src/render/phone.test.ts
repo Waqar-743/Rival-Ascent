@@ -50,6 +50,13 @@ test('45 fps locks, requires sustained headroom and a cut, and stops retrying a 
   assert.ok(pace.limited)
 })
 
+test('a slow spell cannot build up extra pictures to repay during recovery', () => {
+  const pace = new PhonePace(1, true)
+  assert.equal(second(pace, 25), 25)
+  assert.equal(second(pace, 60), 30)
+  assert.equal(second(pace, 90), 30)
+})
+
 test('only reduce pixels during a fight for sustained overload with room on the CPU', () => {
   for (const [js, draw, next] of [[8, 3, 0], [39, 4, 1], [28, 25, 1]]) {
     const pace = new PhonePace(1)
