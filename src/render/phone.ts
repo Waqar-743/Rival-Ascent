@@ -53,7 +53,7 @@ export class PhonePace {
     // One rough second can be a notification. Two in a row, or a heavy
     // drop, mean this phone cannot hold the full rate.
     this.uneven = slow ? this.uneven + 1 : 0
-    if (!this.limited && slow && (this.uneven > 1 || hz < 45)) {
+    if (!this.limited && slow && (this.uneven > 1 || hz < 40)) {
       this.limited = true
       this.phase = this.healthy = 0
       this.failures++
