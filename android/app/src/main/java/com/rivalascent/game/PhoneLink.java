@@ -1,11 +1,13 @@
 package com.rivalascent.game;
 
 import android.content.Context;
+import android.content.Intent;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.util.Base64;
 import android.webkit.WebView;
 
@@ -17,10 +19,14 @@ import androidx.webkit.WebViewFeature;
 import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -42,7 +48,12 @@ final class PhoneLink {
                     String command = message.getData();
                     if (command == null || command.isEmpty() || command.length() > Peer.MAX_MESSAGE + 1) return;
                     if (command.equals("X")) leave();
-                    else if (command.equals("H") || (command.startsWith("J") && command.length() <= 16)) {
+                    else if (command.equals("Th") || command.equals("Tw")) {
+                        if (!settings(view.getContext(), command.equals("Th"))) reply.postMessage("T");
+                    } else if (command.startsWith("K") && command.length() <= 17) {
+                        if (active != null && active.command.equals("A")) active.choice = command;
+                    } else if (command.equals("A") || command.equals("H")
+                            || (command.startsWith("J") && command.length() <= 16)) {
                         leave();
                         if (worker.isShutdown()) return;
                         active = new Session(reply, command);
@@ -52,6 +63,26 @@ final class PhoneLink {
                         if (!active.outgoing.offer(command)) active.overflow = true;
                     }
                 });
+    }
+
+    private boolean settings(Context activity, boolean hotspot) {
+        Intent wireless = new Intent(Settings.ACTION_WIRELESS_SETTINGS);
+        Intent general = new Intent(Settings.ACTION_SETTINGS);
+        Intent[] pages = hotspot ? new Intent[] {
+                new Intent("android.settings.TETHER_SETTINGS"),
+                new Intent().setClassName("com.android.settings", "com.android.settings.Settings$TetherSettingsActivity"),
+                new Intent().setClassName("com.android.settings", "com.android.settings.TetherSettings"),
+                wireless, general
+        } : new Intent[] {new Intent(Settings.ACTION_WIFI_SETTINGS), wireless, general};
+        for (Intent page : pages) {
+            try {
+                activity.startActivity(page);
+                return true;
+            } catch (RuntimeException unsupported) {
+                // Some vendors omit the shortcut or restrict it to system apps.
+            }
+        }
+        return false;
     }
 
     void pause(boolean value) {
@@ -74,8 +105,10 @@ final class PhoneLink {
         final JavaScriptReplyProxy reply;
         final String command;
         volatile boolean stop, overflow, background = paused;
+        volatile String choice;
         private DatagramSocket socket;
         private WifiManager.WifiLock lock;
+        private boolean connected;
 
         Session(JavaScriptReplyProxy reply, String command) {
             this.reply = reply;
@@ -83,6 +116,7 @@ final class PhoneLink {
         }
 
         @Override public void event(String event) {
+            if (event.equals("C")) connected = true;
             ui.post(() -> {
                 if (active != this) return;
                 reply.postMessage(event);
@@ -114,25 +148,156 @@ final class PhoneLink {
             }
         }
 
+        private final class Found {
+            final InetAddress address;
+            final String details;
+            long seen;
+            Found(InetAddress address, String details, long now) {
+                this.address = address;
+                this.details = details;
+                seen = now;
+            }
+        }
+
+        private final Map<String, Found> nearby = new LinkedHashMap<>();
+        private String published = "";
+
+        private void publish(Hotspot route) {
+            StringBuilder list = new StringBuilder("N").append(route.local.getHostAddress())
+                    .append(',').append(route.gatewayName());
+            for (Map.Entry<String, Found> entry : nearby.entrySet()) {
+                list.append(';').append(entry.getKey()).append(',').append(entry.getValue().details);
+            }
+            if (!published.contentEquals(list)) {
+                published = list.toString();
+                event(published);
+            }
+        }
+
+        private void announce(InetSocketAddress to, byte[] bytes) {
+            if (to == null) return;
+            try {
+                socket.send(new DatagramPacket(bytes, bytes.length, to));
+            } catch (IOException | SecurityException unavailable) {
+                // Broadcast and direct gateway checks can fail independently.
+            }
+        }
+
+        private boolean receive(DatagramSocket from, DatagramPacket packet) throws IOException {
+            packet.setLength(packet.getData().length);
+            try {
+                from.receive(packet);
+                return true;
+            } catch (SocketTimeoutException tick) {
+                return false;
+            }
+        }
+
+        // Keep announcing through the handshake: the other screen may still be
+        // choosing a code. Only the selected neighbour can reach Peer.
+        private Peer discover(Hotspot route, DatagramPacket packet) throws IOException {
+            int version = BuildConfig.VERSION_CODE;
+            boolean sharing = route.gatewayName().equals("ap");
+            byte[] hello = route.lan.beacon(version, sharing, route.gateway, false);
+            byte[] reply = route.lan.beacon(version, sharing, route.gateway, true);
+            InetAddress broadcast = route.lan.broadcast();
+            InetSocketAddress group = broadcast == null ? null : new InetSocketAddress(broadcast, Hotspot.DISCOVERY);
+            Peer peer = null;
+            Found target = null;
+            long nextRoute = 0, nextHello = 0, started = 0;
+            publish(route);
+            try (DatagramSocket listener = route.listener()) {
+                while (!stop && !background) {
+                    long now = SystemClock.elapsedRealtime();
+                    if (now >= nextRoute) {
+                        if (nextRoute != 0 && !route.same(Hotspot.find(context, "A"))) break;
+                        nextRoute = now + 1000;
+                    }
+                    if (now >= nextHello) {
+                        nearby.values().removeIf(friend -> now - friend.seen > 3000);
+                        if (peer == null) publish(route);
+                        announce(route.gateway, hello);
+                        announce(group, hello);
+                        nextHello = now + 600;
+                    }
+                    String picked = choice;
+                    if (picked != null && (peer == null || now - started > 6000)) {
+                        // Keep the player's selection while the other person
+                        // reads the code. Refresh the handshake before timeout.
+                        if (!picked.startsWith("KJ") && !picked.startsWith("KH")) break;
+                        target = nearby.get(picked.substring(2));
+                        if (target == null || !target.details.endsWith(",1")) break;
+                        InetSocketAddress remote = new InetSocketAddress(target.address, Hotspot.PORT);
+                        peer = new Peer(version, picked.startsWith("KH") ? null : remote, this, now);
+                        started = now;
+                        socket.setSoTimeout(8);
+                    }
+                    if (peer != null) {
+                        peer.tick(now);
+                        if (peer.finished()) return null;
+                    }
+
+                    boolean groupPacket = false;
+                    if (listener != null && !listener.isClosed()) {
+                        try { groupPacket = receive(listener, packet); }
+                        catch (IOException unavailable) { listener.close(); }
+                    }
+                    if (!groupPacket && !receive(socket, packet)) continue;
+                    if (packet.getPort() != Hotspot.PORT || !route.accepts(packet.getAddress())) continue;
+                    long arrived = SystemClock.elapsedRealtime();
+                    String details = route.lan.read(packet, version);
+                    if (details != null) {
+                        String address = packet.getAddress().getHostAddress();
+                        Found old = nearby.get(address);
+                        if (old != null && old.details.equals(details)) old.seen = arrived;
+                        else if (nearby.size() < 16 || old != null) {
+                            nearby.put(address, new Found(packet.getAddress(), details, arrived));
+                            if (peer == null) publish(route);
+                        } else continue;
+                        if (packet.getData()[16] == 0)
+                            announce(new InetSocketAddress(packet.getAddress(), Hotspot.PORT), reply);
+                    } else if (!groupPacket && peer != null && target.address.equals(packet.getAddress())) {
+                        peer.receive(packet.getSocketAddress(), packet.getData(), packet.getLength(), arrived);
+                        if (connected) return peer;
+                        if (peer.finished()) return null;
+                    }
+                }
+            }
+            if (!stop) event("Lsearch");
+            return null;
+        }
+
+        private DatagramSocket open(Hotspot route, int port, int timeout) throws IOException {
+            DatagramSocket udp = new DatagramSocket(null);
+            try {
+                route.bind(udp, port);
+                udp.setSoTimeout(timeout);
+                return udp;
+            } catch (IOException | RuntimeException error) {
+                udp.close();
+                throw error;
+            }
+        }
+
         @Override public void run() {
             if (stop) return;
-            boolean host = command.equals("H");
-            try (DatagramSocket udp = new DatagramSocket(null)) {
-                socket = udp;
-                Hotspot route = Hotspot.find(context, host, command.substring(1));
+            boolean host = command.equals("H"), automatic = command.equals("A");
+            try {
+                Hotspot route = Hotspot.find(context, command);
                 if (route == null) {
                     event(host ? "Lhotspot" : "Lwifi");
                     return;
                 }
-                route.bind(udp);
-                udp.setSoTimeout(8);
+                socket = open(route, host || automatic ? Hotspot.PORT : 0, automatic ? 60 : 8);
                 if (host) event("W" + route.local.getHostAddress());
-                Peer peer = new Peer(BuildConfig.VERSION_CODE, route.gateway, this, SystemClock.elapsedRealtime());
                 // One extra byte makes oversized, truncated UDP packets distinguishable.
                 byte[] buf = new byte[Peer.MAX_PACKET + 1];
                 DatagramPacket packet = new DatagramPacket(buf, buf.length);
+                Peer peer = automatic ? discover(route, packet)
+                        : new Peer(BuildConfig.VERSION_CODE, host ? null : route.gateway, this, SystemClock.elapsedRealtime());
+                if (peer == null) return;
                 boolean asleep = false;
-                if (!host) latency(true);
+                latency(true);
                 while (!peer.finished()) {
                     long now = SystemClock.elapsedRealtime();
                     if (stop || overflow) {
@@ -143,7 +308,7 @@ final class PhoneLink {
                         if (asleep) peer.tick(now); // grace may have expired while the OS suspended us
                         asleep = background;
                         peer.pause(asleep, now);
-                        if (!host) latency(!asleep);
+                        latency(!asleep);
                     }
                     String request;
                     while ((request = outgoing.poll()) != null) {
@@ -154,12 +319,7 @@ final class PhoneLink {
                     }
                     peer.tick(now);
                     if (peer.finished()) break;
-                    packet.setLength(buf.length);
-                    try {
-                        udp.receive(packet);
-                    } catch (SocketTimeoutException tick) {
-                        continue;
-                    }
+                    if (!receive(socket, packet)) continue;
                     if (route.accepts(packet.getAddress()))
                         peer.receive(packet.getSocketAddress(), buf, packet.getLength(), SystemClock.elapsedRealtime());
                 }
@@ -168,6 +328,7 @@ final class PhoneLink {
             } catch (IOException | RuntimeException error) {
                 event("Llost");
             } finally {
+                if (socket != null) socket.close();
                 latency(false);
             }
         }
