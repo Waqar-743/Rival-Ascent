@@ -246,6 +246,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
       const bodies: T.Mesh[] = [], hidden: T.Object3D[] = []
       scene.traverse(o => { if (o.userData.spare) bodies.push(o as T.Mesh) })
       const fight = bodies.length > 1
+      if (fight) for (const o of scene.children) o.userData.prepareFight?.()
       const page = chain ? target : null
       const subjects = new T.Group()
       if (!fight) scene.traverseVisible(o => { if (o instanceof T.Mesh) subjects.children.push(o) })

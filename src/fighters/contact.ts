@@ -11,7 +11,10 @@ interface Sample {
   weights: number[]
   palette: T.Vector4[]
 }
-const surfaces = new WeakMap<T.Group, ReturnType<typeof probes>>()
+const surfaces = new WeakMap<T.Group, () => ReturnType<typeof probes>>()
+export function prepareContact(root: T.Group) {
+  surfaces.get(root)?.()
+}
 const real = new T.Vector4(), dual = new T.Vector4(), rot = new T.Quaternion()
 const local = new T.Matrix4(), box = new T.Box3(), tmp = new T.Vector3()
 
@@ -20,6 +23,14 @@ function probes(mesh: T.SkinnedMesh, pose: T.Vector4[], palette: () => void) {
   const { position, skinIndex, skinWeight } = mesh.geometry.attributes
   const parts: Record<string, Sample[]> = {}
   const centres = boneInverses.map(m => new T.Vector3().setFromMatrixPosition(m.clone().invert()))
+  // Eligibility depends on the leading joint, not the vertex. Avoid
+  // matching every bone name again for every unique surface sample.
+  const joints = bones.map(({ name }) => bones.flatMap(({ name: joint }, b) => {
+    if (!/^(Arm|Fore|Shin)/.test(joint)) return []
+    const shoulder = joint.startsWith('Arm')
+    if (!(shoulder && name === 'Chest') && (!name.endsWith('1') || name.endsWith('-1') !== joint.endsWith('-1'))) return []
+    return [{ joint, centre: centres[b], radius2: (shoulder ? .16 : .125) ** 2 }]
+  }))
   const seen = new Set<number>(), body: Sample[] = []
   const cell = (p: T.Vector3, k: number) => Math.round(k*p.x)*65536 + Math.round(k*p.y)*256 + Math.round(k*p.z)
   const coarse = new Set<number>()
@@ -44,15 +55,10 @@ function probes(mesh: T.SkinnedMesh, pose: T.Vector4[], palette: () => void) {
     }
     let j = 0
     for (let k = 1; k < 4; k++) if (skinWeight.getComponent(i,k) > skinWeight.getComponent(i,j)) j = k
-    const name = bones[skinIndex.getComponent(i,j)].name
+    const lead = skinIndex.getComponent(i,j), name = bones[lead].name
     if (/^(Fist|Foot)/.test(name)) (parts[name] ??= []).push(sample)
-    for (let b = 0; b < bones.length; b++) {
-      const joint = bones[b].name
-      if (!/^(Arm|Fore|Shin)/.test(joint)) continue
-      const shoulder = joint.startsWith('Arm')
-      if (!(shoulder && name === 'Chest') && (!name.endsWith('1') || name.endsWith('-1') !== joint.endsWith('-1'))) continue
-      if (tmp.distanceToSquared(centres[b]) < (shoulder ? .16 : .125) ** 2) (parts[joint] ??= []).push(sample)
-    }
+    for (const { joint, centre, radius2 } of joints[lead])
+      if (tmp.distanceToSquared(centre) < radius2) (parts[joint] ??= []).push(sample)
   }
   const rigidMatrices = bones.map(() => new T.Matrix4())
   function update(frame?: T.Matrix4) {
@@ -63,7 +69,9 @@ function probes(mesh: T.SkinnedMesh, pose: T.Vector4[], palette: () => void) {
       if (frame) m.premultiply(frame)
     }
   }
+  const candidates: T.Vector3[] = []
   function posePoints(list: Sample[], frame?: T.Matrix4) {
+    let count = 0
     for (let n = 0; n < list.length; n++) {
       const { bind, p, weights, palette, bone } = list[n]
       // A broad pass with the leading bone keeps full skinning local
@@ -73,6 +81,7 @@ function probes(mesh: T.SkinnedMesh, pose: T.Vector4[], palette: () => void) {
       if (frame && (p.y < box.min.y-.12 || p.y > box.max.y+.12)) continue
       p.x = m[0]*bx + m[4]*by + m[8]*bz + m[12]
       if (frame && (p.x < box.min.x-.12 || p.x > box.max.x+.12)) continue
+      if (frame) candidates[count++] = p
       if (weights.length === 1) {
         p.z = m[2]*bx + m[6]*by + m[10]*bz + m[14]
         continue
@@ -89,16 +98,18 @@ function probes(mesh: T.SkinnedMesh, pose: T.Vector4[], palette: () => void) {
       p.copy(bind).applyQuaternion(rot.set(x,y,z,w)).addScaledVector(tmp,2)
       if (frame) p.applyMatrix4(frame)
     }
+    return count
   }
-  return { parts, body, update, posePoints }
+  return { parts, body, update, posePoints, candidates }
 }
 
 export function contactProbe(root: T.Group, mesh: T.SkinnedMesh, pose: T.Vector4[], palette: () => void) {
-  const self = probes(mesh, pose, palette)
-  surfaces.set(root, self)
+  let surface: ReturnType<typeof probes> | undefined
+  const prepare = () => surface ??= probes(mesh, pose, palette)
+  surfaces.set(root, prepare)
   const seam = new T.Vector3(), shift = new T.Vector3()
   function align(rival: FighterView, part: string, side: number, retreat: number) {
-    const other = surfaces.get(rival.root)!
+    const self = prepare(), other = surfaces.get(rival.root)!()
     local.copy(root.matrixWorld).invert()
     self.update()
     box.makeEmpty()
@@ -110,7 +121,7 @@ export function contactProbe(root: T.Group, mesh: T.SkinnedMesh, pose: T.Vector4
     }
     box.expandByScalar(.15)
     other.update(local)
-    other.posePoints(other.body, local)
+    const count = other.posePoints(other.body, local)
     let cost = Infinity
     // Find the first opposing surfaces along the line of attack. Penalise
     // tangential separation so the strike doesn't jump across empty space.
@@ -121,8 +132,8 @@ export function contactProbe(root: T.Group, mesh: T.SkinnedMesh, pose: T.Vector4
       for (let i = 0; i < samples.length; i++) box.expandByPoint(samples[i].p)
       const front = box.max.z
       box.expandByScalar(.15)
-      for (let j = 0; j < other.body.length; j++) {
-        const b = other.body[j].p
+      for (let j = 0; j < count; j++) {
+        const b = other.candidates[j]
         if (b.z - front >= cost || b.x < box.min.x || b.x > box.max.x || b.y < box.min.y || b.y > box.max.y) continue
         for (let i = 0; i < samples.length; i++) {
           const a = samples[i].p

@@ -6,7 +6,7 @@ import { FIGHTERS } from '../data'
 import { bitmap, loadBytes, measured } from '../assets'
 import { dress } from './surface'
 import { unfold } from './skin'
-import { contactProbe } from './contact'
+import { contactProbe, prepareContact } from './contact'
 import { Footwork } from './footwork'
 import { Limb } from './limb'
 import { Strip, type StripData } from './strip'
@@ -74,6 +74,20 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small
   unfold(mesh, body.origin)
   const look = dress(id, mesh, opts?.variant ?? 0)
   const probe = contactProbe(root, mesh, look.pose.value, look.palette)
+  // No contact surfaces needed by the title film. Use spare time while
+  // selecting, or build them under the loading screen on a direct start.
+  let idle: number | undefined = window.requestIdleCallback?.(() => {
+    idle = undefined
+    prepareContact(root)
+  })
+  root.userData.prepareFight = () => {
+    if (idle !== undefined) window.cancelIdleCallback(idle)
+    idle = undefined
+    opponent = undefined
+    last = ''
+    steps.active = false
+    prepareContact(root)
+  }
   const { setFlash, setVeil } = look
   mesh.customDepthMaterial = look.depth
   mesh.castShadow = mesh.receiveShadow = true
@@ -1293,6 +1307,8 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small
     return point(byName[sockets[name]], out)
   }
   function dispose() {
+    if (idle !== undefined) window.cancelIdleCallback(idle)
+    opponent = undefined
     root.removeFromParent()
     mesh.geometry.dispose()
     look.dispose()
