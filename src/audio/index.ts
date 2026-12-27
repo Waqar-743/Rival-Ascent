@@ -1,6 +1,6 @@
 import { sequence } from './sequence'
 import type { AudioDirector, ArenaId, MusicState, FighterState, Vec3 } from '../contract'
-import { loadBytes } from '../assets'
+import { loadBytes, measured, releaseBytes } from '../assets'
 import fxUrl from './fx.mp3?url'
 import voiceUrl from './voice.mp3?url'
 import scoreUrl from './score.mp3?url'
@@ -78,7 +78,11 @@ export function mixer(offline?: OfflineAudioContext) {
   async function load(bank: Bank) {
     try {
       const bytes = await loadBytes(urls[bank])
-      const b = await ctx.decodeAudioData(bytes.slice().buffer)
+      const start = performance.now()
+      // decodeAudioData takes ownership. Each live bank is decoded once.
+      if (!offline) releaseBytes(urls[bank])
+      const b = await ctx.decodeAudioData(offline ? bytes.slice().buffer : bytes.buffer)
+      measured('audio:' + bank, start)
       // Taper decoded loop boundaries after resampling and MP3 reconstruction.
       if (bank === 'score' || bank === 'beds')
         for (const [start, len] of Object.values(banks[bank])) {
