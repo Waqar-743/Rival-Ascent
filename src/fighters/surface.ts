@@ -25,14 +25,21 @@ const glow: Partial<Record<FighterId, string>> = {
   basalt: '#include <emissivemap_fragment>\ntotalEmissiveRadiance*=2.6*(1.+.3*sin(clock*2.3+vViewPosition.y*5.)+.12*sin(clock*6.1+vViewPosition.x*9.));',
 }
 
-export function dress(id: FighterId, mesh: T.SkinnedMesh, variant: number) {
-  const material = mesh.material as T.MeshStandardMaterial,
-    depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking }),
+export function dress(id: FighterId, mesh: T.SkinnedMesh, variant: number, lite = 0) {
+  const source = mesh.material as T.MeshStandardMaterial
+  const material = lite ? new T.MeshLambertMaterial({
+    map: source.map, emissiveMap: source.emissiveMap, emissive: source.emissive,
+  }) : source
+  if (lite) {
+    mesh.material = material
+    source.dispose()
+  }
+  const depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking }),
     { pose, vertex, palette } = flesh(mesh)
   material.side = T.DoubleSide // thin cloth is a sheet with two faces
   material.shadowSide = T.FrontSide
   material.normalScale.y = Math.abs(material.normalScale.y) // the loader turns bumps upside down for shapes without tangents; ours are made for three's own way
-  for (const map of [material.map, material.normalMap, material.roughnessMap, material.emissiveMap]) if (map) map.anisotropy = 4
+  for (const map of [material.map, material.normalMap, source.roughnessMap, material.emissiveMap]) if (map) map.anisotropy = lite ? 1 : 4
   const flash = { value: 0 },
     veil = { value: 0 },
     tint = { value: new T.Color() },
@@ -49,10 +56,26 @@ export function dress(id: FighterId, mesh: T.SkinnedMesh, variant: number) {
     : ''
   const key = `${id}/${variant}/${mesh.skeleton.bones.length}`
   /** see-through: with holes in the shader the card can no longer skip hidden pixels, so that version is only used while needed */
-  const finish = (material: T.MeshStandardMaterial, thin: boolean) => {
+  const finish = (material: T.MeshStandardMaterial | T.MeshLambertMaterial, thin: boolean) => {
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, { flash, tint, veil, pose, clock })
       shader.vertexShader = vertex(shader.vertexShader)
+      // A broad sky fill and a soft outline keep backlit faces visible.
+      // The swing lamp still colours the body on impact.
+      if (lite) shader.fragmentShader = shader.fragmentShader
+        .replace('#include <lights_fragment_begin>', `
+          vec3 light=vec3(.62+.23*normal.y);
+          #if NUM_DIR_LIGHTS > 0
+            light+=directionalLights[0].color*(.255*max(0.,dot(normal,directionalLights[0].direction)));
+          #endif
+          #if NUM_POINT_LIGHTS > 0
+            vec3 delta=pointLights[0].position+vViewPosition;
+            float d2=dot(delta,delta)+.22;
+            light+=pointLights[0].color*(.21*max(0.,dot(normal,delta))/(d2*sqrt(d2)));
+          #endif
+          reflectedLight.directDiffuse=diffuseColor.rgb*light;`)
+        .replace('#include <lights_fragment_maps>', '')
+        .replace('#include <lights_fragment_end>', '')
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nuniform float flash,veil,clock;uniform vec3 tint;\n' + film)
         .replace('#include <clipping_planes_fragment>', thin ? 'if(fract(dot(gl_FragCoord.xy,vec2(.754877,.56984)))<veil)discard;' : '')
@@ -67,6 +90,7 @@ float edge=1.-abs(dot(normal,normalize(vViewPosition)));
 #ifdef USE_ENVMAP
 outgoingLight+=getIBLIrradiance(normal)*(.05+.1*diffuseColor.rgb)*edge*edge*edge;
 #endif
+${lite ? 'outgoingLight+=(.15+.18*diffuseColor.rgb)*edge*edge;' : ''}
 outgoingLight=outgoingLight*(1.+flash)+smoothstep(.4,1.,edge)*tint*flash*.55;
 #include <opaque_fragment>`,
         )
@@ -96,7 +120,7 @@ outgoingLight=outgoingLight*(1.+flash)+smoothstep(.4,1.,edge)*tint*flash*.55;
       mesh.material = amount > 0 ? holed : material
     },
     dispose() {
-      for (const map of new Set([material.map, material.normalMap, material.roughnessMap, material.aoMap, material.emissiveMap])) {
+      for (const map of new Set([material.map, material.normalMap, source.roughnessMap, material.aoMap, material.emissiveMap])) {
         map?.dispose()
         ;(map?.image as ImageBitmap | undefined)?.close?.()
       }

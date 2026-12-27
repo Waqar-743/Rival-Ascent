@@ -103,8 +103,11 @@ export class Mover {
       k = f - i,
       d = data!
     let o = (motion.at + i) * WORDS
-    const at = (n: number) => (d[o + n] + (d[o + WORDS + n] - d[o + n]) * k) / 8192
-    mid.set(at(0), at(1), at(2)).multiplyScalar(this.leg)
+    mid.set(
+      (d[o] + (d[o + WORDS] - d[o]) * k) / 8192,
+      (d[o + 1] + (d[o + WORDS + 1] - d[o + 1]) * k) / 8192,
+      (d[o + 2] + (d[o + WORDS + 2] - d[o + 2]) * k) / 8192,
+    ).multiplyScalar(this.leg)
     o += 3
     for (let j = 0; j < JOINTS; j++, o += 3) {
       const { bone, before, after } = this.joints[j]

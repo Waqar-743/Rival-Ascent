@@ -39,8 +39,14 @@ const sockets: Record<Socket, string> = {
 }
 // Each embedded AVIF is a square atlas of at least 1024 pixels. Decode its
 // buffer view directly, keeping GLTFLoader's sampler and colour-space handling.
-function bodyLoader(small: boolean) {
+function bodyLoader(small: boolean, lite = false) {
   return new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).register(parser => {
+    // Drop unused AVIFs before the loader schedules the decodes.
+    if (lite) for (const material of parser.json.materials) {
+      delete material.normalTexture
+      delete material.occlusionTexture
+      delete material.pbrMetallicRoughness.metallicRoughnessTexture
+    }
     const original = parser.loadImageSource.bind(parser)
     parser.loadImageSource = async (index, loader) => {
       const { bufferView, mimeType } = parser.json.images[index]
@@ -59,11 +65,12 @@ function bodyLoader(small: boolean) {
     return { name: 'BodyPictures' }
   })
 }
-const fullLoader = bodyLoader(false), smallLoader = bodyLoader(true)
-export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small?: boolean }): Promise<FighterView> {
+const fullLoader = bodyLoader(false), smallLoader = bodyLoader(true), liteLoader = bodyLoader(true, true)
+export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small?: boolean; lite?: number }): Promise<FighterView> {
   const [bytes] = await Promise.all([loadBytes(urls[id]), loadMotions()])
   const start = performance.now()
-  const { scene, animations } = await (opts?.small ? smallLoader : fullLoader).parseAsync(bytes.buffer, '')
+  const lite = opts?.lite ?? 0
+  const { scene, animations } = await (lite ? liteLoader : opts?.small ? smallLoader : fullLoader).parseAsync(bytes.buffer, '')
   measured('parse:' + id, start)
   const root = new T.Group()
   root.name = id
@@ -72,7 +79,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small
   // measurements written by the rigging step (colab/fighters/rig.mjs)
   const body = scene.userData as { hinge: Record<string, number[]>; sole: number; k: number; lift: number; origin: number[]; palm: number; hand: number; strips?: StripData[] }
   unfold(mesh, body.origin)
-  const look = dress(id, mesh, opts?.variant ?? 0)
+  const look = dress(id, mesh, opts?.variant ?? 0, lite)
   const probe = contactProbe(root, mesh, look.pose.value, look.palette)
   // No contact surfaces needed by the title film. Use spare time while
   // selecting, or build them under the loading screen on a direct start.
@@ -85,12 +92,14 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small
     idle = undefined
     opponent = undefined
     last = ''
+    holdCloth = false
     steps.active = false
     prepareContact(root)
   }
   const { setFlash, setVeil } = look
   mesh.customDepthMaterial = look.depth
-  mesh.castShadow = mesh.receiveShadow = true
+  mesh.castShadow = lite < 2
+  mesh.receiveShadow = !lite
   mesh.frustumCulled = false
   const bones = mesh.skeleton.bones
   const byName: Record<string, T.Bone> = Object.fromEntries(bones.map((b) => [b.name, b]))
@@ -137,6 +146,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small
   }))
   const shoulders = sides.map(({arm}) => arm.upper.position.clone())
   const strips = (body.strips ?? []).map((s) => new Strip(s, byName, [-1, 1].map((n) => [byName['Thigh' + n], byName['Shin' + n]] as [T.Bone, T.Bone])))
+  let holdCloth = false
   const floor = floorProbe(mesh)
   const mover = new Mover(byName, body.hinge, body.sole),
     mid = new T.Vector3()
@@ -240,7 +250,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small
     }
     scene.matrixWorld.identity()
   }
-  function finish(dt: number, duration = 0.12) {
+  function finish(dt: number, duration = 0.12, halfCloth = false) {
     const w = preparing ? 0 : 1 - ease(age, 0, duration)
     if (w > 0)
       for (let i = 1; i < nodes.length; i++) {
@@ -266,8 +276,9 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small
       arm.smooth(damping)
     }
     root.updateMatrixWorld(true)
-    for (const s of strips) s.update(dt)
-    if ('tick' in look) look.tick(dt)
+    for (const s of strips) s.update(dt, halfCloth && holdCloth)
+    holdCloth = halfCloth && !holdCloth
+    look.tick(dt)
   }
   function plant(leg: Limb, s: number, x: number, y: number, z: number, pitch = 0, yaw = 0.17 * s, k = 1) {
     leg.goal.set(x, y, z)
@@ -1291,7 +1302,8 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small
       gait(dt, speed, dx, dz, false, guarding, state.sprinting)
     }
     if (attack && other && rival) target(state, other, rival)
-    finish(dt, attack ? (typeof attack.clip === 'string' ? 0.1 : 0.075) : mode === 'stun' ? 0.043 : stanceBlend)
+    const blend = attack ? (typeof attack.clip === 'string' ? 0.1 : 0.075) : mode === 'stun' ? 0.043 : stanceBlend
+    finish(dt, blend, !!lite && mode === 'free' && !attack && !other?.attack)
   }
   function pose(clip: number | string, u: number, dt: number) {
     begin('pose' + clip, clip, u, dt)

@@ -28,6 +28,8 @@ export class Strip {
   private spot: T.Vector3[]
   private was: T.Vector3[]
   private rest: T.Vector3[]
+  private offsets: T.Vector3[]
+  private targets: T.Vector3[]
   private reach: number[]
   private out: T.Vector3
   private body: T.Object3D
@@ -46,6 +48,9 @@ export class Strip {
     this.body = this.bones[0].parent!
     this.rest = this.bones.map((_, i) => (this.bones[i + 1] ? this.bones[i + 1].position.clone() : new T.Vector3(...(data.tip as [number, number, number]))))
     this.reach = this.rest.map((r) => r.length())
+    const sum = new T.Vector3()
+    this.offsets = this.rest.map(r => sum.add(r).clone())
+    this.targets = this.rest.map(() => new T.Vector3())
     this.spot = this.rest.map(() => new T.Vector3())
     this.was = this.rest.map(() => new T.Vector3())
     this.out = new T.Vector3(...(data.out as [number, number, number])).normalize()
@@ -62,12 +67,11 @@ export class Strip {
   }
   /** Where the strip lies when nothing swings: as modelled, lifted by the thighs. */
   private stiff(i: number, to: T.Vector3) {
-    to.set(0, 0, 0)
-    for (let k = 0; k <= i; k++) to.add(this.rest[k])
+    to.copy(this.offsets[i])
     if (this.lift) to.applyQuaternion(tilt)
     return to.add(this.bones[0].position).applyMatrix4(this.body.matrixWorld)
   }
-  update(dt: number) {
+  update(dt: number, hold = false) {
     const { bones, spot, was, reach, body, data } = this,
       n = spot.length
     const root = this.anchor.copy(bones[0].position).applyMatrix4(body.matrixWorld)
@@ -89,9 +93,10 @@ export class Strip {
       this.lift += (Math.min(most, 1.9) - this.lift) * (this.fresh ? 1 : 1 - Math.exp(-dt * 38))
       tilt.setFromAxisAngle(this.hinge, this.lift)
     }
+    for (let i = 0; i < n; i++) this.stiff(i, this.targets[i])
     if (this.fresh || spot[0].distanceToSquared(root) > 0.5) {
       for (let i = 0; i < n; i++) {
-        this.stiff(i, spot[i])
+        spot[i].copy(this.targets[i])
         was[i].copy(spot[i])
       }
       this.fresh = false
@@ -100,10 +105,10 @@ export class Strip {
     if (this.lift) out.copy(this.out).applyQuaternion(tilt).applyQuaternion(home)
     const steps = Math.min(6, Math.max(1, Math.ceil(dt * 120))),
       h = Math.min(dt, 0.05) / steps
-    if (h > 1e-5)
+    if (h > 1e-5) {
+      const keep = Math.exp(-h * 2.6),
+        pull = 1 - Math.exp(-h * 60 * firm)
       for (let s = 0; s < steps; s++) {
-        const keep = Math.exp(-h * 2.6),
-          pull = 1 - Math.exp(-h * 60 * firm)
         for (let i = 0; i < n; i++) {
           b.subVectors(spot[i], was[i]).multiplyScalar(keep)
           const quick = b.length() / h
@@ -111,16 +116,17 @@ export class Strip {
           was[i].copy(spot[i])
           spot[i].add(b)
           spot[i].y -= 9.8 * h * h
-          spot[i].lerp(this.stiff(i, c), pull)
+          const target = this.targets[i]
+          spot[i].lerp(target, pull)
           // never into the body it hangs on
-          const deep = c.dot(out) - 0.012 - spot[i].dot(out)
+          const deep = target.dot(out) - 0.012 - spot[i].dot(out)
           if (deep > 0) spot[i].addScaledVector(out, deep * 0.6)
           // nor far from where the legs hold it
           if (data.thigh) {
-            b.subVectors(spot[i], c)
+            b.subVectors(spot[i], target)
             const far = b.length(),
               most = reach[i] * (0.75 - 0.6 * firm)
-            if (far > most) spot[i].copy(c).addScaledVector(b, most / far)
+            if (far > most) spot[i].copy(target).addScaledVector(b, most / far)
           }
           // and never through the ground
           if (spot[i].y < 0.012) spot[i].y = 0.012
@@ -137,6 +143,10 @@ export class Strip {
             } else spot[i].add(b)
           }
       }
+    }
+    // Cloth participates in skin contact. Keep its trajectory exact even
+    // when the standing pose displays its turns only every other frame.
+    if (hold) return
     for (let i = 0; i < n; i++) {
       a.copy(this.rest[i]).applyQuaternion(home).normalize()
       b.subVectors(spot[i], i ? spot[i - 1] : root).normalize()

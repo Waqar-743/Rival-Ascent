@@ -18,13 +18,16 @@ export const point = (n: T.Object3D, out: T.Vector3) => out.setFromMatrixPositio
 
 // All IK works in the unparented model frame. Preserve each clip's twist while
 // rotating the two links into the plane containing the requested bend pole.
-function aim(n: T.Bone, child: T.Bone, delta: T.Vector3, weight: number) {
+function aim(n: T.Bone, child: T.Bone, delta: T.Vector3, weight: number, upper: boolean) {
   inv.setFromRotationMatrix(n.parent!.matrixWorld).invert()
   axis.copy(child.position).normalize().applyQuaternion(n.quaternion)
   dest.copy(delta).normalize().applyQuaternion(inv)
   q.setFromUnitVectors(axis, dest).multiply(n.quaternion)
   n.quaternion.slerp(q, weight)
-  n.updateMatrixWorld(true)
+  // The lower solve only reads its parent's new turn. Its own world
+  // matrix and children would be immediately overwritten in that solve.
+  if (upper) n.updateWorldMatrix(false, false)
+  else n.updateMatrixWorld(true)
 }
 export class Chain {
   a: number
@@ -47,8 +50,8 @@ export class Chain {
     const h = (d * d + a * a - b * b) / (2 * d)
     bend.copy(this.pole).addScaledVector(dir, -dir.dot(this.pole)).normalize()
     bend.multiplyScalar(Math.sqrt(Math.max(0, a * a - h * h))).addScaledVector(dir, h)
-    aim(upper, lower, bend, weight)
-    aim(lower, tip, dir.multiplyScalar(d).sub(bend), weight)
+    aim(upper, lower, bend, weight, true)
+    aim(lower, tip, dir.multiplyScalar(d).sub(bend), weight, false)
   }
   orient(x: number, y: number, z: number, weight = 1) {
     inv.setFromRotationMatrix(this.lower.matrixWorld).invert()

@@ -28,7 +28,7 @@ export function flesh(mesh: T.SkinnedMesh) {
       q.setFromRotationMatrix(m.fromArray(from, i * 16))
       // one turn has two spellings: keep to the one near the parent's, or the skin tears where the spelling changes
       if (parent[i] >= 0 && q.dot(near.copy(pose.value[parent[i] * 2] as unknown as T.Quaternion)) < 0) q.set(-q.x, -q.y, -q.z, -q.w)
-      const [x, y, z] = [m.elements[12], m.elements[13], m.elements[14]]
+      const x = m.elements[12], y = m.elements[13], z = m.elements[14]
       pose.value[i * 2].set(q.x, q.y, q.z, q.w)
       pose.value[i * 2 + 1].set(0.5 * (x * q.w + y * q.z - z * q.y), 0.5 * (-x * q.z + y * q.w + z * q.x), 0.5 * (x * q.y - y * q.x + z * q.w), -0.5 * (x * q.x + y * q.y + z * q.z))
     }
