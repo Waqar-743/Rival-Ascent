@@ -33,17 +33,18 @@ export interface Link {
   onState: ((state: LinkState, reason?: string) => void) | null
 }
 
-export interface Bridge {
-  onmessage: ((event: { data: string }) => void) | null
-  postMessage(message: string): void
+export interface Bridge<T = string> {
+  onmessage: ((event: { data: string | ArrayBuffer }) => void) | null
+  postMessage(message: T): void
 }
 
 declare global {
-  interface Window { rivalLink?: Bridge }
+  interface Window { rivalLink?: Bridge<string | ArrayBuffer> }
 }
 
-export function createLink(bridge?: Bridge): Link {
+export function createLink(bridge?: Bridge<string | ArrayBuffer>): Link {
   let role: Link['role'] = null, state: LinkState = 'off', rtt = 0
+  let binary = false
   let search: Search | null = null
   let timer: ReturnType<typeof setTimeout> | undefined
   function change(next: LinkState, reason?: string) {
@@ -124,8 +125,11 @@ export function createLink(bridge?: Bridge): Link {
       change('off')
     },
     sendFast(data) {
-      if (state === 'connected' && data.length <= 512)
-        bridge?.postMessage('F' + btoa(String.fromCharCode(...data)))
+      if (state !== 'connected' || data.length > 512) return
+      if (binary) {
+        const whole = data.buffer instanceof ArrayBuffer && data.byteLength === data.buffer.byteLength
+        bridge?.postMessage(whole ? data.buffer as ArrayBuffer : data.slice().buffer)
+      } else bridge?.postMessage('F' + btoa(String.fromCharCode(...data)))
     },
     sendSure(message) {
       if (state !== 'connected') return
@@ -134,7 +138,12 @@ export function createLink(bridge?: Bridge): Link {
     },
   }
   if (bridge) bridge.onmessage = ({ data }) => {
-    if (typeof data !== 'string' || state === 'off' || state === 'lost') return
+    if (state === 'off' || state === 'lost') return
+    if (typeof data !== 'string') {
+      if (binary && state === 'connected' && data instanceof ArrayBuffer && data.byteLength <= 512)
+        link.onFast?.(new Uint8Array(data))
+      return
+    }
     const body = data.slice(1)
     switch (data[0]) {
       case 'N': if (state === 'looking') neighbours(body); break
@@ -143,7 +152,12 @@ export function createLink(bridge?: Bridge): Link {
         if (state === 'waiting') change('waiting', body)
         else if (state === 'pairing' && body === 'version') change('lost', 'version')
         break
-      case 'C': if (role && state !== 'connected') change('connected'); break
+      case 'C':
+        if (role && state !== 'connected') {
+          binary = body === 'b'
+          change('connected')
+        }
+        break
       case 'L':
         if (search && state !== 'connected' && body !== 'version') {
           if (search.address || state === 'pairing') neighbours('')
@@ -157,7 +171,11 @@ export function createLink(bridge?: Bridge): Link {
         if (state !== 'connected' || body.length > 684) return
         let bytes: string
         try { bytes = atob(body) } catch { return }
-        if (bytes.length <= 512) link.onFast?.(Uint8Array.from(bytes, c => c.charCodeAt(0)))
+        if (bytes.length <= 512 && link.onFast) {
+          const packet = new Uint8Array(bytes.length)
+          for (let i = 0; i < bytes.length; i++) packet[i] = bytes.charCodeAt(i)
+          link.onFast(packet)
+        }
         break
       }
       case 'S': {

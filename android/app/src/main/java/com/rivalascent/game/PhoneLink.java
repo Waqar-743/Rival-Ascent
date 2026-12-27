@@ -36,6 +36,7 @@ final class PhoneLink {
     private final Context context;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final boolean binary = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_ARRAY_BUFFER);
     private Session active;
     private boolean paused;
 
@@ -44,7 +45,14 @@ final class PhoneLink {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return;
         WebViewCompat.addWebMessageListener(web, "rivalLink", Collections.singleton(origin),
                 (view, message, source, mainFrame, reply) -> {
-                    if (!mainFrame || message.getType() != WebMessageCompat.TYPE_STRING) return;
+                    if (!mainFrame) return;
+                    if (binary && message.getType() == WebMessageCompat.TYPE_ARRAY_BUFFER) {
+                        if (active == null || active.rebinding) return;
+                        byte[] bytes = message.getArrayBuffer();
+                        if (bytes.length <= 512 && !active.outgoing.offer(bytes)) active.overflow = true;
+                        return;
+                    }
+                    if (message.getType() != WebMessageCompat.TYPE_STRING) return;
                     String command = message.getData();
                     if (command == null || command.isEmpty() || command.length() > Peer.MAX_MESSAGE + 1) return;
                     if (command.equals("X")) leave();
@@ -102,7 +110,8 @@ final class PhoneLink {
     }
 
     private final class Session implements Peer.Output, Runnable {
-        final ArrayBlockingQueue<String> outgoing = new ArrayBlockingQueue<>(128);
+        // Byte arrays are fast inputs. Keep commands and inputs in arrival order.
+        final ArrayBlockingQueue<Object> outgoing = new ArrayBlockingQueue<>(128);
         final JavaScriptReplyProxy reply;
         final String command;
         volatile boolean stop, overflow, rebinding, background = paused;
@@ -123,13 +132,17 @@ final class PhoneLink {
                 checkRadio = SystemClock.elapsedRealtime() + 3000;
             ui.post(() -> {
                 if (active != this) return;
-                reply.postMessage(event);
+                reply.postMessage(binary && event.equals("C") ? "Cb" : event);
                 if (event.startsWith("L")) active = null;
             });
         }
 
         @Override public void data(boolean fast, byte[] bytes) {
             checkRadio = SystemClock.elapsedRealtime() + 3000;
+            if (fast && binary) {
+                ui.post(() -> { if (active == this) reply.postMessage(bytes); });
+                return;
+            }
             event(fast ? "F" + Base64.encodeToString(bytes, Base64.NO_WRAP)
                        : "S" + new String(bytes, StandardCharsets.UTF_8));
         }
@@ -344,8 +357,13 @@ final class PhoneLink {
                         peer.pause(asleep, now);
                         latency(!asleep);
                     }
-                    String request;
-                    while ((request = outgoing.poll()) != null) {
+                    Object item;
+                    while ((item = outgoing.poll()) != null) {
+                        if (item instanceof byte[]) {
+                            peer.send(true, (byte[]) item);
+                            continue;
+                        }
+                        String request = (String) item;
                         boolean fast = request.charAt(0) == 'F';
                         String payload = request.substring(1);
                         peer.send(fast, fast ? Base64.decode(payload, Base64.NO_WRAP)

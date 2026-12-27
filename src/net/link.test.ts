@@ -128,6 +128,30 @@ test('the bridge limits packets and ignores malformed data and stale replies', (
   for (const raw of ['a.b.c.d', '192.168.1.256', '8.8.8.8', '172.32.0.5', '127.0.0.1']) assert.ok(!validAddress(raw))
 })
 
+test('binary WebView messages carry only the input bytes and reconnect can fall back to text', () => {
+  const out: (string | ArrayBuffer)[] = [], received: Uint8Array[] = []
+  const bridge: Bridge<string | ArrayBuffer> = { onmessage: null, postMessage: data => out.push(data) }
+  const link = createLink(bridge)
+  link.onFast = data => received.push(data)
+  const emit = (data: string | ArrayBuffer) => bridge.onmessage!({ data })
+  link.host()
+  emit('Cb')
+  const payload = new Uint8Array([0, 255, 1, 2]).subarray(1, 3)
+  link.sendFast(payload)
+  link.sendFast(new Uint8Array(513))
+  assert.deepEqual(out, ['H', payload.slice().buffer])
+  emit(out[1])
+  emit(new ArrayBuffer(513))
+  link.leave()
+  emit(out[1])
+  link.join()
+  emit('C')
+  link.sendFast(payload)
+  assert.equal(out.at(-1), 'F/wE=')
+  emit(out.at(-1)!)
+  assert.deepEqual(received, [payload, payload])
+})
+
 test('two fake links exchange binary, JSON and departure events', { timeout: 2000 }, async t => {
   const host = fakeLink(), join = fakeLink()
   t.after(() => { host.leave(); join.leave() })
