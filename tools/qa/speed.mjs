@@ -155,6 +155,25 @@ function instrument() {
       const elapsed = before - game.match.clock
       if (Math.abs(elapsed - 1) > .009) throw Error('Clock lost time: ' + elapsed)
       const result = { clockSeconds: elapsed }
+      if (stage.pacing?.limited) {
+        const real = stage.render
+        result.cadence = []
+        try {
+          for (const hz of [60, 90, 120]) {
+            const clock = game.match.clock
+            let pictures = 0, previous = 0, i = 0
+            stage.render = () => {
+              if (previous && i - previous !== hz / 30) throw Error('Uneven picture interval at ' + hz)
+              previous = i
+              pictures++
+            }
+            for (i = 1; i <= hz; i++) game.advance(1 / hz, 1 / hz)
+            const seconds = clock - game.match.clock
+            if (pictures !== 30 || Math.abs(seconds - 1) > 1e-6) throw Error('Bad picture rate or clock at ' + hz)
+            result.cadence.push({ hz, pictures, seconds })
+          }
+        } finally { stage.render = real }
+      }
       if ('emergency' in stage.scene.userData) {
         const key = 'rival-ascent:picture' + (stage.scene.userData.lite ? ':lite' + stage.scene.userData.lite : '')
         const gl = stage.renderer.getContext(), pixel = new Uint8Array(4)
