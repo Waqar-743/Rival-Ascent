@@ -1,7 +1,8 @@
 ﻿import * as T from 'three'
 import type { Stage } from '../contract'
 import { measured } from '../assets'
-import { touchScreen } from '../device'
+import { phone, touchScreen } from '../device'
+import { initialStep, phoneTier, testTier, type Lite } from './tier'
 import { meter, countDraw } from './meter'
 import { steps, Pace } from './pace'
 
@@ -12,6 +13,11 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   meter.gpu = gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER)
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(38, 1, 0.055, 240)
+  const forced = testTier(location.hash)
+  const hardware = forced ?? phoneTier(phone, meter.gpu, navigator.hardwareConcurrency,
+    (navigator as Navigator & { deviceMemory?: number }).deviceMemory)
+  let lite: Lite = hardware
+  scene.userData.lite = lite
   renderer.info.autoReset = false
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
@@ -190,16 +196,15 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     }),
   )
   quad.frustumCulled = false
-  const home = touchScreen ? 2 : 4
-  const RUNG = 'rival-ascent:picture'
+  // A full renderer's saved step (including 1.4.1) says little about a
+  // different lighting path. Start a separate profile once per lite tier.
+  const key = () => 'rival-ascent:picture' + (lite ? ':lite' + lite : '')
+  const home = () => initialStep(lite, touchScreen, null)
   function settled() {
-    try {
-      const saved = localStorage.getItem(RUNG)
-      const n = saved === null ? home : Number(saved) + 1
-      return steps[n] ? n : home
-    } catch { return home }
+    try { return initialStep(lite, touchScreen, localStorage.getItem(key())) }
+    catch { return home() }
   }
-  function remember(n: number) { try { localStorage.setItem(RUNG, String(n - 1)) } catch { /* storage blocked */ } }
+  function remember(n: number) { try { localStorage.setItem(key(), String(n - 1)) } catch { /* storage blocked */ } }
   let auto = true, lost = false, rung = settled(), pace = new Pace()
   const sharpness = (n: number) => {
     const w = canvas.clientWidth || innerWidth,
@@ -236,6 +241,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     resize,
     setQuality(q) {
       auto = q === 'auto'
+      scene.userData.lite = lite = q === 'high' ? 0 : hardware
       rung = q === 'low' ? 1 : q === 'high' ? 5 : auto ? settled() : 4
       stage.quality = steps[rung][0]
       pace = new Pace()
@@ -319,7 +325,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault()
     lost = true
-    if (auto && rung > home) remember(home) // perhaps too much for this graphics chip: start lighter next time
+    if (auto && rung > home()) remember(home()) // perhaps too much for this graphics chip: start lighter next time
   })
   canvas.addEventListener('webglcontextrestored', () => {
     target.dispose()

@@ -2,7 +2,8 @@
 import { STEP, type ArenaId, type ArenaView, type FightChoice, type Director, type FighterId, type FighterState, type FighterView, type GameEvent, type Match, type MatchConfig, type ResultInfo, type Settings } from './contract'
 import { FIGHTERS } from './data'
 import { createLadder, ladderFight, ladderResult, type Ladder } from './ladder'
-import { countFrame } from './render/meter'
+import { countFrame, meter } from './render/meter'
+import { testTier } from './render/tier'
 import { createStage } from './render'
 import { loadArena } from './arena'
 import { loadFighter } from './fighters'
@@ -39,6 +40,7 @@ try {
 
 performance.mark('game-script')
 const stage = createStage(document.getElementById('view') as HTMLCanvasElement)
+stage.setQuality(settings.quality)
 stage.restored = () => guard(async () => arena?.refresh())
 performance.mark('webgl-ready')
 const input = createInput(window)
@@ -88,7 +90,7 @@ function discardStalePreview() {
   return false
 }
 async function setArena(id: ArenaId, mine: number) {
-  const small = compact(), key = id + small
+  const small = compact(), key = id + small + ':' + stage.scene.userData.lite
   preparing++
   const next = await places.get(key, () => loadArena(id, stage, small)).finally(() => preparing--)
   if (mine !== ticket) return discardStalePreview()
@@ -102,11 +104,12 @@ async function setArena(id: ArenaId, mine: number) {
   return true
 }
 async function setFighters(ids: FighterId[], mine: number) {
-  const small = compact()
-  const keys = ids.map((id, i) => id + small + (i > 0 && ids[0] === id ? 1 : 0))
+  const small = compact(), lite = stage.scene.userData.lite
+  const options = ids.map((id, i) => ({ variant: i > 0 && ids[0] === id ? 1 as const : 0 as const, small, lite }))
+  const keys = ids.map((id, i) => id + small + ':' + lite + ':' + options[i].variant)
   preparing++
   const next = await Promise.all(ids.map((id, i) => fighters.get(keys[i], () =>
-    loadFighter(id, { variant: i > 0 && ids[0] === id ? 1 : 0, small })))).finally(() => preparing--)
+    loadFighter(id, options[i])))).finally(() => preparing--)
   if (mine !== ticket) return discardStalePreview()
   for (const v of views) v.root.removeFromParent()
   activeFighters = keys
@@ -177,12 +180,15 @@ const ui = createUI(document.getElementById('ui')!, {
   },
 })
 
-let appliedQuality: Settings['quality'] | undefined
-function applySettings() {
-  if (settings.quality !== appliedQuality) {
+let appliedQuality = settings.quality
+function applyQuality() {
+  if (settings.quality !== appliedQuality && !match) {
     appliedQuality = settings.quality
     stage.setQuality(appliedQuality)
   }
+}
+function applySettings() {
+  applyQuality()
   Object.assign(audio.volumes, { master: settings.master, music: settings.music, sfx: settings.sfx, voice: settings.voice })
   input.scheme = settings.scheme
   director.shakeScale = settings.shake
@@ -210,6 +216,7 @@ function toMenu() {
   cut = null
   match = null; config = null; paused = false; ladder = null
   flow = 'menu'
+  applyQuality()
   audio.setTimeScale(1)
   audio.setMusic('title')
   ui.subtitle(null)
@@ -242,6 +249,7 @@ function loadFight(next: MatchConfig) {
   frozen = false
   flow = 'loading'
   match = null; paused = false; cut = null; finisher = ''
+  applyQuality()
   ui.subtitle(null)
   performance.mark('fight-request')
   ui.show('loading'); ui.progress(0)
@@ -564,6 +572,6 @@ void (async () => {
 })()
 
 // Automation hook: lets browser tests read state and fast-forward without real time.
-if (import.meta.env.DEV || location.hash === '#test') {
-  Object.assign(window, { __game: { get phone() { return ui.phones?.fight }, get views() { return views }, get flow() { return flow }, get match() { return match?.state }, get config() { return config }, get arena() { return arena?.def.id }, stage, director, settings, begin, advance: (s: number, dt = 1 / 60) => { for (let t = 0; dt > 0 && t < s; t += dt) step(Math.min(.1, dt), dt) }, name: FIGHTERS } })
+if (import.meta.env.DEV || location.hash === '#test' || testTier(location.hash) !== undefined) {
+  Object.assign(window, { __game: { meter, get phone() { return ui.phones?.fight }, get views() { return views }, get flow() { return flow }, get match() { return match?.state }, get config() { return config }, get arena() { return arena?.def.id }, stage, director, settings, begin, advance: (s: number, dt = 1 / 60) => { for (let t = 0; dt > 0 && t < s; t += dt) step(Math.min(.1, dt), dt) }, name: FIGHTERS } })
 }
