@@ -62,3 +62,55 @@ export function fakeLink(room = 'rival-ascent-dev') {
   }
   return createLink(bridge)
 }
+
+export interface Hotspot {
+  rtt: number
+  jitter?: number
+  loss?: number
+  batch?: number
+  dropFast?: number
+  seed?: number
+}
+
+/** Deterministic millisecond clock. The worker polls outgoing data at most
+ * 8 ms apart. The radio can hold a whole batch, then deliver it together.
+ * Reliable messages stay ordered and retry after 90 ms as in Peer. */
+export function fakeHotspot(options: Hotspot) {
+  let now = 0, sent = 0, seed = options.seed ?? 42
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
+  const queue = new Map<number, (() => void)[]>()
+  function port() {
+    let ordered = 0
+    function send(fast: boolean, deliver: () => void) {
+      if (fast && ++sent === options.dropFast) return
+      let at = Math.ceil(now / 8) * 8
+      while (random() < (options.loss ?? 0)) {
+        if (fast) return
+        at += 90
+      }
+      at += Math.max(1, Math.round(options.rtt / 2 + (random() * 2 - 1) * (options.jitter ?? 0)))
+      if (options.batch) at = Math.ceil(at / options.batch) * options.batch
+      if (!fast) ordered = at = Math.max(at, ordered)
+      if (!queue.has(at)) queue.set(at, [])
+      queue.get(at)!.push(deliver)
+    }
+    const end = {
+      get rtt() { return options.rtt },
+      onFast: null as ((data: Uint8Array) => void) | null,
+      onSure: null as ((value: object) => void) | null,
+      sendFast(data: Uint8Array) { send(true, () => other(end).onFast?.(data)) },
+      sendSure(value: object) { send(false, () => other(end).onSure?.(value)) },
+    }
+    return end
+  }
+  const ports = [port(), port()]
+  function other(end: typeof ports[number]) { return end === ports[0] ? ports[1] : ports[0] }
+  return {
+    ports,
+    advance() {
+      queue.get(++now)?.forEach(deliver => deliver())
+      queue.delete(now)
+      return now
+    },
+  }
+}

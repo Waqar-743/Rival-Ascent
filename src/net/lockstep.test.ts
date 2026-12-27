@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import type { MatchConfig, Side } from '../contract'
 import { FIGHTER_ORDER as ids } from '../data'
 import { neutral } from '../sim/cpu'
+import { fakeHotspot, type Hotspot } from './fake'
 import { fightSettings, Lockstep } from './lockstep'
 import { pack, packet, receive, unpack } from './inputs'
 
@@ -188,4 +189,63 @@ test('host repairs a changed health value and divergent round boundaries', () =>
   run(0, 'hp')
   run(1, 'early')
   run(2, 'late')
+})
+
+function hotspot(options: Hotspot, hz: [number, number], hiccup = 0) {
+  const network = fakeHotspot(options)
+  // The lobby ping predates the load of the fight and any radio batching.
+  const settings = fightSettings({ ...config, roundSeconds: 60 }, 14, false, false)
+  const players = network.ports.map((link, side) => {
+    const player = new Lockstep(settings, side as Side, link)
+    link.onFast = data => player.fast(data)
+    link.onSure = value => player.sure(value)
+    return player
+  })
+  const previous = [0, 0], moved = [0, 0], pressed = [false, false], reaction = [0, 0]
+  const hashes = new Map<number, number>()
+  let comparisons = 0, freeze = 0
+  const duration = 48000
+  for (let ms = network.advance(); ms <= duration; ms = network.advance()) {
+    for (const side of [0, 1]) {
+      if (Math.floor(ms * hz[side] / 1000) === Math.floor((ms - 1) * hz[side] / 1000)) continue
+      if (side === 1 && ms >= 10000 && ms < 10000 + hiccup) continue
+      const p = players[side]
+      const steps = p.frame((ms - previous[side]) / 1000, () => {
+        const punch = ms >= 4001 && !pressed[side]
+        if (punch) pressed[side] = true
+        return { ...neutral(), punch }
+      }, side * Math.PI, 1, () => {
+        if (p.step % 120) return
+        const hash = p.match.fingerprint()
+        if (hashes.has(p.step)) {
+          assert.equal(hash, hashes.get(p.step))
+          hashes.delete(p.step)
+          comparisons++
+        } else hashes.set(p.step, hash)
+      })
+      previous[side] = ms
+      if (!reaction[side] && p.match.state.fighters[side].attack) reaction[side] = ms - 4001
+      if (steps) {
+        freeze = Math.max(freeze, ms - moved[side])
+        moved[side] = ms
+      }
+    }
+  }
+  const speed = Math.min(...players.map(p => p.step)) * 1000 / (120 * duration)
+  assert.equal(comparisons, Math.floor(Math.min(...players.map(p => p.step)) / 120))
+  for (const p of players) assert.equal(p.mismatches.length, 0)
+  console.log({ ...options, hz, hiccup, speed, reaction, freeze, comparisons })
+  return { speed, freeze, reaction, players }
+}
+
+test('hotspot clock survives batched delivery, asymmetric displays and missed frames', () => {
+  const normal = hotspot({ rtt: 14, dropFast: 240 }, [45, 60])
+  const busy = hotspot({ rtt: 80, jitter: 30, loss: .05 }, [30, 120], 500)
+  const batched = hotspot({ rtt: 20, batch: 150, loss: .05 }, [45, 60])
+  const severe = hotspot({ rtt: 150, jitter: 30, batch: 200, loss: .1 }, [90, 30], 100)
+  const fast = hotspot({ rtt: 5 }, [120, 90])
+  for (const { speed } of [normal, busy, fast]) assert.ok(speed >= .97 && speed <= 1.01, 'speed ' + speed)
+  for (const { speed } of [batched, severe]) assert.ok(speed >= .90, 'batched speed ' + speed)
+  assert.ok(normal.freeze < 300)
+  for (const ms of normal.reaction) assert.ok(ms > 0 && ms <= 100)
 })
