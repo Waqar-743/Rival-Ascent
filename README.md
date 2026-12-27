@@ -125,7 +125,8 @@ Every change to the game on `main` is tested, built and published at
 [android/](android) bundles the entire game. The WebView only loads files from the app.
 Android requires the `INTERNET` permission even for local UDP sockets. No server or mobile data is needed.
 
-**Two phones** is available only in the Android app. Install the same version on both phones.
+**Two phones** is available only in the Android app. Use the same version on both phones.
+Versions 1.4.1 and 1.4.2 can also play together.
 
 1. Turn on the Wi-Fi hotspot on one phone.
 2. Connect the other phone to that hotspot. Stay connected even if Android says there is no internet.

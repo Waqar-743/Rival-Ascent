@@ -37,8 +37,13 @@ final class Peer {
     private final ArrayDeque<byte[]> queue = new ArrayDeque<>();
     private final ByteArrayOutputStream partial = new ByteArrayOutputStream();
 
+    // Only these two releases share both the wire format and the fight rules.
+    static int wireVersion(int app) {
+        return app == 10402 ? 10401 : app;
+    }
+
     Peer(int version, SocketAddress gateway, Output output, long now) {
-        this.version = (INPUT_PROTOCOL << 24) | version;
+        this.version = (INPUT_PROTOCOL << 24) | wireVersion(version);
         peer = gateway;
         host = gateway == null;
         out = output;

@@ -220,7 +220,7 @@ final class PhoneLink {
         // Keep announcing through the handshake: the other screen may still be
         // choosing a code. Only the selected neighbour can reach Peer.
         private Peer discover(Hotspot route, DatagramPacket packet) throws IOException {
-            int version = BuildConfig.VERSION_CODE;
+            int version = Peer.wireVersion(BuildConfig.VERSION_CODE);
             boolean sharing = route.gatewayName().equals("ap");
             byte[] hello = route.lan.beacon(version, sharing, route.gateway, false);
             byte[] reply = route.lan.beacon(version, sharing, route.gateway, true);

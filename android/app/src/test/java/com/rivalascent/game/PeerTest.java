@@ -47,6 +47,18 @@ public final class PeerTest {
     }
 
     public static void main(String[] args) throws Exception {
+        check(Peer.wireVersion(10402) == 10401 && Peer.wireVersion(10403) == 10403);
+        for (int host : new int[] {10401, 10402}) {
+            try (End h = new End(host, null); End j = new End(host == 10401 ? 10402 : 10401, h)) {
+                j.peer.tick(0);
+                check(ByteBuffer.wrap(j.packets.get(0)).getInt(4) == ((1 << 24) | 10401));
+                j.flush(h, 1);
+                h.flush(j, 2);
+                j.flush(h, 3);
+                h.flush(j, 4);
+                check(h.events.contains("C") && j.events.contains("C"));
+            }
+        }
         try (End h = new End(10400, null); End old = new End(10400, h)) {
             old.peer.tick(0);
             byte[] hello = old.packets.remove(0);
