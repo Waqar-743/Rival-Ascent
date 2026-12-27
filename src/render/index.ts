@@ -2,10 +2,14 @@
 import type { Stage } from '../contract'
 import { measured } from '../assets'
 import { touchScreen } from '../device'
+import { meter, countDraw } from './meter'
 import { steps, Pace } from './pace'
 
 export function createStage(canvas: HTMLCanvasElement): Stage {
   const renderer = new T.WebGLRenderer({ canvas, powerPreference: 'high-performance', antialias: false })
+  const gl = renderer.getContext()
+  const debug = gl.getExtension('WEBGL_debug_renderer_info')
+  meter.gpu = gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER)
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(38, 1, 0.055, 240)
   renderer.info.autoReset = false
@@ -283,6 +287,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     },
     render(dt) {
       if (lost) return
+      const begin = performance.now()
       if (auto && dt > 0) {
         const next = pace.sample(rung, dt)
         if (next !== rung) {
@@ -307,6 +312,8 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
         u.seed.value = (u.seed.value + 37.7) % 997
         finish(null)
       }
+      const info = renderer.info.render
+      countDraw(begin, rung, scene.userData.lite ?? 0, canvas, info.calls, info.triangles)
     },
   }
   canvas.addEventListener('webglcontextlost', (e) => {

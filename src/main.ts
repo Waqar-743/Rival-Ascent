@@ -2,6 +2,7 @@
 import { STEP, type ArenaId, type ArenaView, type FightChoice, type Director, type FighterId, type FighterState, type FighterView, type GameEvent, type Match, type MatchConfig, type ResultInfo, type Settings } from './contract'
 import { FIGHTERS } from './data'
 import { createLadder, ladderFight, ladderResult, type Ladder } from './ladder'
+import { countFrame } from './render/meter'
 import { createStage } from './render'
 import { loadArena } from './arena'
 import { loadFighter } from './fighters'
@@ -361,10 +362,12 @@ function onEvent(e: GameEvent) {
 /* ───────── frame ───────── */
 let last = performance.now()
 function frame(now: number) {
+  const begin = performance.now()
   requestAnimationFrame(frame)
   const raw = Math.max(0, (now - last) / 1000)
   last = now
   step(Math.min(raw, .1), raw)
+  countFrame(now, begin)
 }
 // A presentation clock survives the terminal rules state and the wipe.
 // Finish the actual attack and land airborne fighters before changing stance.
