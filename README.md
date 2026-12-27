@@ -39,7 +39,7 @@ Or get the files from the [newest release](https://github.com/Waqar-743/Rival-As
 - Punches, kicks and flying attacks cut from recordings of real martial artists. Everybody has a 360° kick and a jumping kick
 - 9 arenas built on real panorama photographs and scanned ground
 - Ladder, single fight, two players and training
-- Two phones: fight a friend over one phone's Wi-Fi hotspot, without internet (Android app)
+- Two phones: fight a friend on a hotspot or home Wi-Fi, without internet (Android app)
 - A leaderboard with each fighter's wins, losses and best winning streak
 - Slow-motion specials with a full 360° camera, and a replay after every round
 - Touch, keyboard, mouse and gamepad. Two players can share one phone, tablet or computer
@@ -126,10 +126,21 @@ Every change to the game on `main` is tested, built and published at
 Android requires the `INTERNET` permission even for local UDP sockets. No server or mobile data is needed.
 
 **Two phones** is available only in the Android app. Install the same version on both phones.
-Turn on one phone’s Wi-Fi hotspot, connect the other phone to it and stay connected even if
-Android reports no internet. Choose **Host** on the sharing phone and **Join** on the other.
-If the automatic search fails, enter the address shown on the host. Each player picks a fighter,
-the host picks the arena and both press **Ready**. Each phone uses its own controls and camera.
+
+1. Turn on the Wi-Fi hotspot on one phone.
+2. Connect the other phone to that hotspot. Stay connected even if Android says there is no internet.
+3. Open **Two phones** on both phones. They look for each other automatically. You can also
+   tap the numbered buttons to open Android settings, then return to the game.
+4. Check that the same code appears on both screens and press **Ready** on each phone.
+   You can change fighters first. The sharing phone can also change the arena.
+
+On home Wi-Fi, each player taps the code shown on their friend’s phone. Use the same steps
+if several friends appear. If discovery is blocked, open **Connect by hand** on both phones.
+Choose **Host** on the sharing phone and **Join** on the other. On home Wi-Fi, choose **Host**
+on one and **Enter address** on the other, then type the address shown by **Host**.
+If the network prevents devices from talking to each other, try the other phone’s hotspot.
+
+Each phone uses its own controls and camera. You start on the left on your screen.
 The first player to win two rounds wins the match. You can skip a replay on your phone while
 your rival watches theirs. Two-phone fights do not count on the leaderboard.
 

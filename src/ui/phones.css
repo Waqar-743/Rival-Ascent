@@ -4,7 +4,7 @@
   white-space:nowrap; clip-path:var(--brush); pointer-events:none;
 }
 .ra.linked .name small { font-size:.75em; color:var(--paper) }
-.ra.linked .s0 .name small { color:var(--lime) }
+.ra.linked .s0 .name small { background:var(--lime); color:var(--ink); padding:.05em .28em }
 .ra.linked .result [data-vote]:empty { display:none }
 .ra.linked .result [data-vote] { font-weight:800 }
 .ra.linked .result button:disabled { display:none }
@@ -15,11 +15,37 @@
 .ra .menu:has([data-id=phones]) article { gap:.35em }
 .ra .menu:has([data-id=phones]) .logo { margin-bottom:.25em }
 .ra .phones article { width:min(52vw,86vh); gap:.55em }
+.ra .phones h1 { align-self:flex-start }
 .ra .phones .back { position:absolute; top:max(2vh,env(safe-area-inset-top)); right:8% }
 .ra .phones .item { background:var(--ink); color:var(--paper); margin-top:.32em }
 .ra .phones .item:is(:focus,:hover) { color:var(--ink); background:var(--lime) }
 .ra .phones p { font-size:1.08em; max-width:30em }
 .ra .phones [role=alert] { color:#9f2719; font-weight:800 }
+.ra .phones .finding,.ra .phones .setup {
+ display:flex; align-items:center; gap:.75em; padding:.55em 1.1em;
+ background:var(--ink); color:var(--paper); clip-path:var(--brush)
+}
+.ra .phones .finding {
+ font-weight:800; font-size:1.14em; background:none;
+ color:var(--ink); padding:.18em 0; clip-path:none; gap:.42em
+}
+.ra .phones .finding .glyph { color:#ad311f }
+.ra .phones .setup b,.ra .phones .setup strong {
+ font:400 1.3em/1.25 Anton,sans-serif; text-transform:uppercase; display:block
+}
+.ra .phones .setup b { font-size:2em; transform:skew(-8deg); color:var(--lime) }
+.ra .phones .setup svg {
+ margin-left:auto; width:2em; height:2em; fill:none; stroke:var(--lime); stroke-width:2; stroke-linecap:round
+}
+.ra .phones .setup:is(:focus,:hover) { background:var(--lime); color:var(--ink) }
+.ra .phones .setup:is(:focus,:hover) b { color:var(--ink) }
+.ra .phones .setup:is(:focus,:hover) svg { stroke:var(--ink) }
+.ra .phones .byHand {
+ text-decoration:underline; font-weight:800; justify-content:center; min-height:40px
+}
+.ra .phones .nearby { display:grid; grid-template-columns:repeat(2,1fr); gap:.4em }
+.ra .phones .nearby button { letter-spacing:.09em; min-height:42px }
+.ra .phones .pair>div:first-child { box-shadow:inset .32em 0 var(--lime) }
 .ra .phones .ip,.ra .phones .digits {
  display:grid; gap:.2em; padding:.8em 1.2em; background:var(--ink); color:var(--lime); clip-path:var(--brush)
 }
@@ -52,6 +78,9 @@
  .ra .phones .keypad { gap:.22em }
  .ra .phones .keypad button { min-height:clamp(34px,10vh,44px) }
  .ra .phones .pair .face { width:3em }
+ .ra .phones .setup { min-height:48px }
+ .ra .phones .lineup i { max-height:13vh; margin:auto }
+ .ra .phones .byHand { min-height:36px }
 }
 @media (orientation:portrait) {
  .ra .phones article { width:100%; gap:.55em }
