@@ -1,7 +1,7 @@
 import * as T from 'three'
 import type { Stage, Vec3 } from '../contract'
 import { film } from '../arena/film'
-import { loadBytes } from '../assets'
+import { bitmap, loadBytes } from '../assets'
 import impactUrl from './impact.png?url'
 import url from './fx.avif?url'
 import table from './fx.json'
@@ -42,7 +42,7 @@ sheet.minFilter = T.LinearMipmapLinearFilter
 const impact = new T.Texture()
 impact.flipY = false
 export const sheetReady = (async () => {
-  sheet.image = await createImageBitmap(new Blob([await loadBytes(url)], { type: 'image/avif' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
+  sheet.image = await bitmap(new Blob([await loadBytes(url)], { type: 'image/avif' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
   sheet.needsUpdate = true
   impact.image = await createImageBitmap(new Blob([await loadBytes(impactUrl)], { type: 'image/png' }), { colorSpaceConversion: 'none' })
   impact.needsUpdate = true

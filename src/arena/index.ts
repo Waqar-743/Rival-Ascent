@@ -15,13 +15,14 @@ import { audience, scenes } from './scenes'
 export async function loadArena(id: ArenaId, stage: Stage, smallTextures = false): Promise<ArenaView> {
   const { renderer, scene } = stage,
     set = scenes[id]
+  const image = (name: string, options = {}) => picture(name, renderer, { small: smallTextures, ...options })
   const [data, sky, ground, relief, people, atlas] = await Promise.all([
     pack(id),
-    picture(id + '-sky', renderer, { mips: false, wrap: true }),
-    picture(id + '-floor', renderer),
-    picture(id + '-detail', renderer, { wrap: true }),
-    picture('crowd', renderer),
-    has(id + '-props.avif') ? picture(id + '-props', renderer) : null,
+    image(id + '-sky', { mips: false, wrap: true }),
+    image(id + '-floor'),
+    image(id + '-detail', { wrap: true }),
+    image('crowd'),
+    has(id + '-props.avif') ? image(id + '-props') : null,
   ])
   const { info } = data,
     group = new T.Group(),

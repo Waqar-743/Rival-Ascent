@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import type { FighterView, FighterId, FighterState, Emote, Socket } from '../contract'
 import { FIGHTERS } from '../data'
-import { loadBytes } from '../assets'
+import { bitmap, loadBytes, measured } from '../assets'
 import { dress } from './surface'
 import { unfold } from './skin'
 import { contactProbe } from './contact'
@@ -37,10 +37,34 @@ const sockets: Record<Socket, string> = {
   fistL: 'Fist-1',
   fistR: 'Fist1',
 }
-const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
+// Each embedded AVIF is a square atlas of at least 1024 pixels. Decode its
+// buffer view directly, keeping GLTFLoader's sampler and colour-space handling.
+function bodyLoader(small: boolean) {
+  return new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).register(parser => {
+    const original = parser.loadImageSource.bind(parser)
+    parser.loadImageSource = async (index, loader) => {
+      const { bufferView, mimeType } = parser.json.images[index]
+      if (bufferView === undefined || mimeType !== 'image/avif') return original(index, loader)
+      const data = await parser.getDependency('bufferView', bufferView)
+      const start = performance.now()
+      const image = await bitmap(new Blob([data], { type: mimeType }), {
+        premultiplyAlpha: 'none', colorSpaceConversion: 'none',
+        ...(small ? { resizeWidth: 1024, resizeQuality: 'high' } : {}),
+      })
+      measured('decode:body', start)
+      const texture = new T.Texture(image)
+      texture.needsUpdate = true
+      return texture
+    }
+    return { name: 'BodyPictures' }
+  })
+}
+const fullLoader = bodyLoader(false), smallLoader = bodyLoader(true)
 export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small?: boolean }): Promise<FighterView> {
   const [bytes] = await Promise.all([loadBytes(urls[id]), loadMotions()])
-  const { scene, animations } = await loader.parseAsync(bytes.buffer, '')
+  const start = performance.now()
+  const { scene, animations } = await (opts?.small ? smallLoader : fullLoader).parseAsync(bytes.buffer, '')
+  measured('parse:' + id, start)
   const root = new T.Group()
   root.name = id
   root.add(scene)

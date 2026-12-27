@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { loadBytes } from '../assets'
+import { bitmap, loadBytes, measured } from '../assets'
 
 const urls = import.meta.glob('./shots/*.{avif,bin}', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
 const url = (name: string) => urls['./shots/' + name]
@@ -69,28 +69,31 @@ export const edge = { value: 0.02 }
 export function soften(renderer: T.WebGLRenderer) {
   edge.value = renderer.getRenderTarget()?.samples ? 0.02 : 0.5
 }
-export async function picture(name: string, renderer: T.WebGLRenderer, { mips = true, wrap = false } = {}) {
+export async function picture(name: string, renderer: T.WebGLRenderer, { mips = true, wrap = false, small = false } = {}) {
   const map = new T.Texture()
   map.colorSpace = T.SRGBColorSpace
   map.generateMipmaps = mips
   map.minFilter = mips ? T.LinearMipmapLinearFilter : T.LinearFilter
-  map.anisotropy = mips ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : 1
+  map.anisotropy = mips ? Math.min(small ? 2 : 8, renderer.capabilities.getMaxAnisotropy()) : 1
   if (wrap) map.wrapS = map.wrapT = T.RepeatWrapping
   /** Decodes and uploads at once, then lets the decoded copy go. Also used when the graphics card was reset. */
   const fill = async () => {
     const blob = new Blob([await loadBytes(url(name + '.avif'))], { type: 'image/avif' })
-    let bitmap = await createImageBitmap(blob, { imageOrientation: 'flipY', premultiplyAlpha: 'none' })
-    const max = renderer.capabilities.maxTextureSize
-    if (bitmap.width > max) {
-      const small = await createImageBitmap(bitmap, { resizeWidth: max, resizeHeight: Math.round((bitmap.height * max) / bitmap.width), resizeQuality: 'high', premultiplyAlpha: 'none' })
-      bitmap.close()
-      bitmap = small
-    }
+    const start = performance.now()
+    const width = name.endsWith('-sky') ? Math.min(renderer.capabilities.maxTextureSize, small ? 3072 : 6144)
+      : small && name.endsWith('-floor') ? 1024 : small && name === 'crowd' ? 1440 : undefined
+    const image = await bitmap(blob, {
+      imageOrientation: 'flipY', premultiplyAlpha: 'none',
+      ...(width && width < 6144 ? { resizeWidth: width, resizeQuality: 'high' } : {}),
+    })
+    measured('decode:' + name, start)
+    const upload = performance.now()
     map.dispose()
-    map.image = bitmap
+    map.image = image
+    map.userData.pixels = image.width * image.height
     map.needsUpdate = true
-    renderer.initTexture(map)
-    bitmap.close()
+    try { renderer.initTexture(map) } finally { image.close() }
+    measured('upload:' + name, upload)
   }
   await fill()
   map.userData.fill = fill
