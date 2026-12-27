@@ -12,6 +12,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -40,14 +41,18 @@ public final class MainActivity extends Activity {
 
     private WebView web;
     private PhoneLink phones;
+    private long started;
     private long lastBack = -10_000;
 
     @Override
     protected void onCreate(Bundle state) {
+        started = SystemClock.elapsedRealtime();
         super.onCreate(state);
         WindowManager.LayoutParams look = getWindow().getAttributes();
         if (Build.VERSION.SDK_INT >= 30) look.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         else if (Build.VERSION.SDK_INT >= 28) look.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        // A preference, so Android can choose a supported mode or save power.
+        look.preferredRefreshRate = 60f;
         getWindow().setAttributes(look);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
@@ -57,9 +62,15 @@ public final class MainActivity extends Activity {
         else openGame();
     }
 
+    private void mark(String stage) {
+        if (BuildConfig.DEBUG) Log.d("RivalStartup", stage + " +" + (SystemClock.elapsedRealtime() - started) + " ms");
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private void openGame() {
+        mark("creating WebView");
         web = new WebView(this);
+        mark("WebView created");
         web.setBackgroundColor(Color.rgb(0x16, 0x18, 0x22));
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         web.setVerticalScrollBarEnabled(false);
@@ -89,6 +100,7 @@ public final class MainActivity extends Activity {
         fullScreen();
         web.requestFocus();
         // The debug build can be driven by test scripts.
+        mark("loadUrl");
         web.loadUrl("https://" + HOST + "/index.html" + (BuildConfig.DEBUG ? "#test" : ""));
     }
 
@@ -96,7 +108,15 @@ public final class MainActivity extends Activity {
     private final class Files extends WebViewClient {
         @Override
         public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
-            if (view == web) phones.leave();
+            if (view == web) {
+                mark("navigation");
+                phones.leave();
+            }
+        }
+
+        @Override
+        public void onPageCommitVisible(WebView view, String url) {
+            if (BuildConfig.DEBUG && view == web) mark("first content, hardware=" + view.isHardwareAccelerated());
         }
 
         @Override
@@ -147,6 +167,8 @@ public final class MainActivity extends Activity {
             case "html": return "text/html";
             case "js": return "text/javascript";
             case "css": return "text/css";
+            case "webmanifest": return "application/manifest+json";
+            case "bin": return "application/octet-stream";
             case "json": return "application/json";
             case "svg": return "image/svg+xml";
             case "avif": return "image/avif";
@@ -227,6 +249,16 @@ public final class MainActivity extends Activity {
         // Ordinary backgrounding keeps the native heartbeat for at most 15 seconds.
         if (phones != null && isFinishing()) phones.leave();
         super.onStop();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        // Keep the current match and WebGL context. Unused previews and
+        // compressed assets can be read from the APK again.
+        if (web != null && level >= TRIM_MEMORY_RUNNING_LOW)
+            web.evaluateJavascript("window.rivalTrim && rivalTrim()", null);
     }
 
     @Override
