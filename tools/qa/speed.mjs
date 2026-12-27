@@ -1,4 +1,4 @@
-// From game/, node tools/qa/speed.mjs [--base=9c08162] [--quick] [--rates=4,6]
+// From game/, node tools/qa/speed.mjs [--base=fd7c2a2] [--quick] [--rates=4,6] [--lite=1]
 // Or pass --url=http://127.0.0.1:4173/ for a separately served production build.
 // Full runs on Colab only. Each line is JSON. CPU slowdown does not emulate a phone GPU.
 import { execFileSync } from 'node:child_process'
@@ -9,6 +9,8 @@ import { launch } from './browser.mjs'
 
 const option = name => process.argv.find(a => a.startsWith('--' + name + '='))?.split('=')[1]
 const quick = process.argv.includes('--quick'), base = option('base')
+const lite = option('lite')
+if (lite !== undefined && !/^[012]$/.test(lite)) throw Error('Use --lite=0, 1 or 2')
 const rates = (option('rates') || '4,6').split(',').map(Number)
 const arenas = ['shrine', 'bluff', 'cinder', 'falls', 'floe', 'fuji', 'harvest', 'relay', 'spire']
 const report = row => console.log(JSON.stringify({ source: base || option('url') || 'current', ...row }))
@@ -39,8 +41,8 @@ try {
   }
   for (const rate of rates) {
     browser = await launch()
-    const context = await browser.newContext({ viewport: { width: quick ? 640 : 1280, height: quick ? 360 : 720 },
-      hasTouch: true, deviceScaleFactor: quick ? 1 : 2, serviceWorkers: 'block' })
+    const context = await browser.newContext({ viewport: lite ? { width: 820, height: 360 } : { width: quick ? 640 : 1280, height: quick ? 360 : 720 },
+      hasTouch: true, deviceScaleFactor: quick && !lite ? 1 : 2, serviceWorkers: 'block' })
     const page = await context.newPage(), cdp = await context.newCDPSession(page)
     page.setDefaultTimeout(quick ? 20000 : 240000)
     const errors = []
@@ -48,7 +50,7 @@ try {
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text().slice(0, 500)) })
     await cdp.send('Emulation.setCPUThrottlingRate', { rate })
     await page.addInitScript(instrument)
-    await page.goto(url + '#test', { waitUntil: 'domcontentloaded' })
+    await page.goto(url + (lite && !base ? '#test&lite=' + lite : '#test'), { waitUntil: 'domcontentloaded' })
     const wait = async () => {
       await page.waitForFunction(() => window.stats.done, null, { polling: 25 })
       report({ rate, ...await page.evaluate(() => window.stats.snapshot()) })
@@ -70,6 +72,7 @@ try {
       const [scene, clock] = await page.evaluate(() => [stats.scene(), stats.clock()])
       report({ rate, quality: 'auto', arena: 'shrine', ...scene })
       report({ rate, ...clock })
+      if (lite && !base && scene.lite !== Number(lite)) throw Error('Wrong phone tier')
     }
     if (!quick) {
       await fight('shrine', null, 'rematch')
@@ -153,8 +156,26 @@ function instrument() {
       if (Math.abs(elapsed - 1) > .009) throw Error('Clock lost time: ' + elapsed)
       const result = { clockSeconds: elapsed }
       if ('emergency' in stage.scene.userData) {
-        localStorage.setItem('rival-ascent:picture', '-1')
-        stage.setQuality('auto')
+        const key = 'rival-ascent:picture' + (stage.scene.userData.lite ? ':lite' + stage.scene.userData.lite : '')
+        const gl = stage.renderer.getContext(), pixel = new Uint8Array(4)
+        // Include lazy framebuffer allocation and the cost of actually
+        // drawing the resized picture. Read back only in this benchmark.
+        const frame = () => {
+          const start = now()
+          draw.call(stage, 0)
+          gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
+          return round(now() - start)
+        }
+        const change = step => {
+          localStorage.setItem(key, String(step - 1))
+          const start = now()
+          stage.setQuality('auto')
+          const resizeMs = round(now() - start)
+          const firstMs = frame(), repeatMs = frame()
+          return { step, width: gl.drawingBufferWidth, height: gl.drawingBufferHeight, resizeMs, firstMs, repeatMs }
+        }
+        frame()
+        result.change = [change(1), change(0)]
         result.emergency = [this.scene(), this.scene()]
       }
       return result
@@ -190,7 +211,7 @@ function instrument() {
       for (const undo of restore) undo()
       renderer.render = render
       stage.render = real
-      return { passes, shadowTriangles, shadowCalls, shadowPixels, textures: info.memory.textures,
+      return { lite: stage.scene.userData.lite ?? 0, passes, shadowTriangles, shadowCalls, shadowPixels, textures: info.memory.textures,
         textureMiB: round([...sizes.values()].reduce((a, b) => a + b, 0) / 1048576),
         programs: info.programs.length, calls: info.render.calls, triangles: info.render.triangles }
     },
