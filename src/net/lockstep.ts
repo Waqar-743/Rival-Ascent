@@ -59,6 +59,9 @@ export class Lockstep {
   private blocked = 0
   private waits = 0
   private quiet = 0
+  private roughWindows = 0
+  private peerWait = 0
+  private lastPeerWait = 0
   private stalled = false
   readonly diagnostics = { speed: 0, delayMs: 0, stalls: 0, rttMs: 0 }
   private checks = new Map<number, Check>()
@@ -134,16 +137,27 @@ export class Lockstep {
     this.played += played
     if (this.seconds < .5) return
     stats.speed = this.played * STEP / this.seconds
-    if (!this.side && this.active && !this.stopped && this.peer) {
+    if (this.side && this.waits && this.active && !this.stopped && this.peer) {
+      // Only the guest can see stalls on the host-to-guest path. Report
+      // at most once per sample, never once per missed input.
+      this.send('fightWait', this.step, { delay: this.delay })
+    } else if (!this.side && this.active && !this.stopped && this.peer) {
       const floor = initialDelay(stats.rttMs)
-      // A single missed packet or a suspended renderer doesn't justify
-      // adding latency. Grow quickly only for repeated long waits.
-      this.quiet = this.waits > 1 ? 0 : this.quiet + this.seconds
+      // A late packet every half second used to count as a quiet link,
+      // shrinking the queue even while a 30 Hz peer kept running dry.
+      const rough = this.waits || this.peerWait > this.lastPeerWait
+      this.lastPeerWait = this.peerWait
+      this.quiet = rough ? 0 : this.quiet + this.seconds
+      this.roughWindows = rough ? this.roughWindows + 1 : 0
       let next = this.delay
       if (this.waits > 1 && this.blocked >= .08 && stats.speed < 1.05) next += this.blocked >= .2 ? 6 : 2
+      // Two consecutive samples with shorter gaps warrant one display
+      // refresh of headroom. Never add delay for an isolated hiccup.
+      else if (this.roughWindows >= 2 && stats.speed < 1.05) next += 2
       else if (this.quiet >= 1.5) { next--; this.quiet = 0 }
       next = Math.min(maxDelay, Math.max(floor, next))
       if (next !== this.delay) {
+        this.roughWindows = 0
         this.delay = next
         this.send('fightDelay', this.step, { delay: next })
       }
@@ -268,6 +282,11 @@ export class Lockstep {
     // samples even if its original tick is outside the snapshot window.
     if (type === 'fightDelay' && this.side && fields === 4 && uint(delay) && delay >= 6 && delay <= maxDelay) {
       this.delay = delay
+      return
+    }
+    if (type === 'fightWait' && !this.side && fields === 4 && delay === this.delay &&
+        n > this.peerWait && n > this.step - 120 && !this.stopped) {
+      this.peerWait = n
       return
     }
     if (type === 'fightReady' && fields === 3 && n === this.stopped) {

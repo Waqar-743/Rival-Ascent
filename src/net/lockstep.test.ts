@@ -277,6 +277,16 @@ test('a 30 Hz picture or a recurring 40 ms hitch keeps the 60 Hz peer at speed',
   assert.deepEqual(rough.stalls, [0, 0])
 })
 
+test('short recurring hotspot gaps are smoothed whichever phone hosts', () => {
+  for (const hz of [[60, 30], [30, 60]] as [number, number][]) {
+    const result = hotspot({ rtt: 24, jitter: 6, batch: 50, loss: .05 }, hz)
+    assert.ok(result.speed >= .999 && result.speed <= 1.001)
+    assert.ok(result.stalls[0] + result.stalls[1] < 100)
+    assert.ok(result.peak.every(ms => ms <= 125))
+    assert.ok(result.reaction.every(ms => ms > 0 && ms <= 133))
+  }
+})
+
 test('hotspot clock survives batched delivery, asymmetric displays and missed frames', () => {
   const normal = hotspot({ rtt: 14, dropFast: 240 }, [45, 60])
   const busy = hotspot({ rtt: 80, jitter: 30, loss: .05 }, [30, 120], 500)
