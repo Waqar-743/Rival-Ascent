@@ -25,7 +25,10 @@ def pack(i):
     total['sky'] = avif(f'{O}/arena/{i}-sky.png', f'{OUT}/{i}-sky.avif', Q['sky']); total['floor'] = avif(f'{O}/arena/{i}-floor.png', f'{OUT}/{i}-floor.avif', Q['floor']); total['detail'] = avif(f'{O}/arena/{i}-detail.png', f'{OUT}/{i}-detail.avif', Q['detail'], (1024, 1024)); say(i, {k: f'{v / 1000:.0f} KB' for k, v in total.items()}, f'{sum(total.values()) / 1e6:.2f} MB')
 if __name__ == '__main__':
     ids = sys.argv[1:] or ['shrine', 'fuji', 'falls', 'bluff', 'cinder', 'relay', 'spire', 'floe', 'harvest']
-    if os.path.exists(f'{O}/cards/crowd.png'): say('crowd', avif(f'{O}/cards/crowd.png', f'{OUT}/crowd.avif', 58, alpha=True) // 1000, 'KB')
+    if os.path.exists(f'{O}/cards/crowd.png'):
+        say('crowd', avif(f'{O}/cards/crowd.png', f'{OUT}/crowd.avif', 58, alpha=True) // 1000, 'KB')
+        lite = Image.open(f'{O}/cards/crowd.png').convert('RGBA').resize((960, 512), Image.LANCZOS)
+        lite.save(f'{OUT}/crowd-lite.webp', quality=84, alpha_quality=90, method=6)
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(2) as p: list(p.map(pack, ids))
     os.system(f'cd {O} && rm -f shots.zip && zip -q -0 -r shots.zip shots && ls -la shots.zip'); say('PACK_OK')

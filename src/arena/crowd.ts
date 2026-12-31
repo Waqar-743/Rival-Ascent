@@ -18,7 +18,7 @@ export function crowd(map: T.Texture, info: Light, time: T.IUniform<number>, ene
     quad,
     new T.ShaderMaterial({
       uniforms: { map: { value: map }, clock: time, cheer: energy, edge },
-      alphaToCoverage: true,
+      alphaToCoverage: !lite,
       side: T.DoubleSide,
       vertexShader: `attribute vec4 who;attribute vec3 lit;uniform float clock,cheer;varying vec2 a,b;varying float mixer;varying vec3 light;
 void main(){
@@ -42,9 +42,10 @@ void main(){
       fragmentShader: `uniform sampler2D map;uniform float edge;varying vec2 a,b;varying float mixer;varying vec3 light;${film}
 void main(){
   vec4 c=${lite ? 'texture2D(map,a)' : 'mix(texture2D(map,a),texture2D(map,b),mixer)'};
-  float cover=(c.a-.45)/max(fwidth(c.a),.001)+.5;
-  if(cover<edge)discard;
-  gl_FragColor=vec4(film(c.rgb*light),clamp(cover,0.,1.));
+  ${lite ? 'if(c.a<.45)discard;float cover=1.;' : `
+  float cover=clamp((c.a-.45)/max(fwidth(c.a),.001)+.5,0.,1.);
+  if(cover<edge)discard;`}
+  gl_FragColor=vec4(film(c.rgb*light),cover);
   #include <colorspace_fragment>
 }`,
     }),

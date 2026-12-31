@@ -7,6 +7,9 @@ import { contacts, floor } from './floor'
 import { environment, has, pack, picture } from './pack'
 import { props } from './props'
 import { audience, scenes } from './scenes'
+import { loadBytes } from '../assets'
+import { phoneSpectators } from './spectators'
+import phoneSheet from './shots/crowd-lite.webp?url'
 
 /**
  * A place is one photographed panorama wrapped on its real distances, one lit ground picture, photographed spectators
@@ -22,7 +25,8 @@ export async function loadArena(id: ArenaId, stage: Stage, smallTextures = false
     image(id + '-sky', { mips: false, wrap: true }),
     image(id + '-floor'),
     lite === 2 ? null : image(id + '-detail', { wrap: true }),
-    image('crowd'),
+    (lite ? loadBytes(phoneSheet).then(bytes => phoneSpectators(bytes, renderer)) : image('crowd'))
+      .catch(() => null), // A missing crowd must never prevent a match.
     has(id + '-props.avif') ? image(id + '-props') : null,
     scene.userData.prepareEffects?.(lite) as Promise<() => void> | undefined,
   ])
@@ -46,9 +50,9 @@ export async function loadArena(id: ArenaId, stage: Stage, smallTextures = false
   shadow.radius = 1.6
 
   const all = audience(set, rnd)
-  const places = lite === 2 ? all.filter((_, i) => i % 3 === 0) : all
+  const places = !people ? [] : lite === 2 ? all.filter((_, i) => i % 3 === 0) : all
   const view = backdrop(sky, data, { clock: time, cheer: energy }, lite ? '' : set.sky, smallTextures || !!lite, lite)
-  const folk = crowd(people, info, time, energy, set.cast, rnd, places, lite)
+  const folk = people && crowd(people, info, time, energy, set.cast, rnd, places, lite)
   const setPieces = atlas ? props(atlas, data, time, lite) : null
   const pools = new Array<{ x: number; z: number; r: number }>(places.length)
   for (let i = 0; i < places.length; i++) pools[seat(i, places.length)] = { x: places[i].x, z: places[i].z, r: .34 }
@@ -58,7 +62,8 @@ export async function loadArena(id: ArenaId, stage: Stage, smallTextures = false
   ])
   const fixedShade = shade.count - places.length
   group.userData.light = info
-  group.add(view, floor(ground, relief, info, time, feet, { ...set.floor, uniforms: { cheer: energy, ...set.floor?.uniforms } }), folk, shade, sun, sun.target)
+  group.add(view, floor(ground, relief, info, time, feet, { ...set.floor, uniforms: { cheer: energy, ...set.floor?.uniforms } }), shade, sun, sun.target)
+  if (folk) group.add(folk)
   if (setPieces) group.add(setPieces.group)
   const animate = set.life?.({ group, info, time, energy, rnd, pieces: setPieces?.pieces ?? {} })
   const small = group.children.filter((o): o is T.InstancedMesh => o.name === 'Drift' && o instanceof T.InstancedMesh)
@@ -102,8 +107,10 @@ export async function loadArena(id: ArenaId, stage: Stage, smallTextures = false
       surge = Math.max(surge * Math.exp(-dt * 2.7), Math.min(1, (excitement - energy.value) * 3.2))
       thrust += (surge - thrust) * (1 - Math.exp(-dt * 6))
       const emergency = scene.userData.emergency
-      folk.count = lite === 2 ? places.length : lite || emergency ? Math.ceil(places.length / 2) : places.length
-      shade.count = fixedShade + folk.count
+      if (folk) {
+        folk.count = lite === 2 ? places.length : lite || emergency ? Math.ceil(places.length / 2) : places.length
+        shade.count = fixedShade + folk.count
+      }
       if (shafts && !lite) shafts.visible = !emergency
       for (let i = 0; i < small.length; i++) {
         small[i].visible = !calm && !emergency
