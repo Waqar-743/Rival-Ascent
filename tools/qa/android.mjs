@@ -123,7 +123,23 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     const leave = async () => { adb('shell', 'input', 'keyevent', 'HOME'); for (let i = 0, calm = 0; i < 25; i++) { await sleep(1000); calm = (await p.run('document.hidden')) && !sound() ? calm + 1 : 0; if (calm === 3) return true } return false }
     ok('silent in the background', await leave())
     let quiet = 0; for (const gap of [0, 100, 200, 300, 400, 500]) { adb('shell', 'am', 'start', '-n', APP + '/com.rivalascent.game.MainActivity'); await sleep(gap); if (await leave()) quiet++ }
-    ok('silent when leaving right after coming back', quiet === 6, quiet + ' of 6'); start(); ok('leaving pauses the fight', await p.until('!document.hidden', 60) && (await page()) === 'pause'); await p.tap('[data-id=resume]'); ok('goes on', await on('match')); await sleep(2500); ok('sound plays', sound())
+    ok('silent when leaving right after coming back', quiet === 6, quiet + ' of 6')
+    start()
+    ok('leaving pauses the fight', await p.until('!document.hidden', 60) && (await page()) === 'pause')
+    // Android can show the page before returning focus and hiding the system bars.
+    // Require two consecutive polls with the same viewport and tappable button.
+    await p.run('window.__resumeRect = null')
+    if (!await p.until(`(() => {
+      const button = document.querySelector('[data-id=resume]')
+      const previous = window.__resumeRect
+      window.__resumeRect = null
+      if (document.hidden || !document.hasFocus() || !button || button.disabled) return false
+      const {x, y, width, height} = button.getBoundingClientRect()
+      if (!width || !height || !button.contains(document.elementFromPoint(x + width/2, y + height/2))) return false
+      window.__resumeRect = [innerWidth, innerHeight, x, y, width, height].join()
+      return previous === window.__resumeRect
+    })()`, 60)) throw new Error('Resume did not settle in a focused WebView')
+    await p.tap('[data-id=resume]'); ok('goes on', await on('match')); await sleep(2500); ok('sound plays', sound())
     p.back(); await on('pause'); await p.tap('[data-id=quit]'); ok('quit', await on('menu'))
   })
   await step('two players', async () => {
