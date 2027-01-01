@@ -455,7 +455,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small
           arm.pole.z += .72 * lead
           arm.solve(weight)
         }
-        arm.hold(rest, lead * .34, weight)
+        arm.hold(rest, lead * .34, weight, lead * .14)
       }
     }
   }

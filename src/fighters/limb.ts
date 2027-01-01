@@ -18,6 +18,10 @@ const m = new T.Matrix4(),
 
 /** how far the upper arm rises above the shoulder before the forearm takes over, rad */
 const HIGH = 0.66
+// Radians, measured from a straight elbow and a neutral wrist. Leave room
+// for the recorded open-palm strikes (1.05 rad of wrist extension).
+export const ELBOW = 2.62, WRIST_BEND = 1.12, WRIST_SIDE = .35
+const elbowCos = Math.cos(ELBOW)
 
 /** Orientation whose first axis is a and whose second lies towards b. */
 function facing(a: T.Vector3, b: T.Vector3, out: T.Quaternion) {
@@ -43,7 +47,7 @@ export class Limb extends Chain {
   private thumb = new T.Vector3()
   private socket: T.Vector3
   /** wanted palm turn (0 = thumb up, 1 = palm down) and wrist bend (positive = hand back, palm first) for this frame */
-  private palm = { turn: 0, bend: 0, k: 0 }
+  private palm = { turn: 0, bend: 0, deviation: 0, k: 0 }
   constructor(
     private trunk: T.Bone,
     upper: T.Bone,
@@ -93,8 +97,12 @@ export class Limb extends Chain {
         high.copy(step).multiply(root).premultiply(root.invert())
         upper.quaternion.premultiply(high)
         upper.updateMatrixWorld(true)
-        tip.quaternion.setFromRotationMatrix(lower.matrixWorld).invert().multiply(held)
-        tip.updateMatrixWorld(true)
+        // The hand travels with its forearm. Counter-rotating a wrist here
+        // could put the palm beyond the stops set by settle().
+        if (!this.arm) {
+          tip.quaternion.setFromRotationMatrix(lower.matrixWorld).invert().multiply(held)
+          tip.updateMatrixWorld(true)
+        }
       }
     }
     this.previous.copy(E)
@@ -112,10 +120,9 @@ export class Limb extends Chain {
     if (weight) {
       high.slerp(this.upperPose,weight)
       low.slerp(this.lowerPose,weight)
-      held.slerp(this.tipPose,weight)
       upper.quaternion.setFromRotationMatrix(upper.parent!.matrixWorld).invert().multiply(high)
       lower.quaternion.copy(high).invert().multiply(low)
-      tip.quaternion.copy(low).invert().multiply(held)
+      if (!this.arm) tip.quaternion.copy(low).invert().multiply(held.slerp(this.tipPose,weight))
       upper.updateMatrixWorld(true)
     }
     this.upperPose.copy(high)
@@ -126,10 +133,11 @@ export class Limb extends Chain {
   end(out: T.Vector3) {
     return this.grip ? out.copy(this.below).multiplyScalar(this.b).applyMatrix4(this.lower.matrixWorld) : point(this.tip, out)
   }
-  hold(turn: number, bend = 0, k = 1) {
+  hold(turn: number, bend = 0, k = 1, deviation = 0) {
     const p = this.palm
     p.turn += (turn - p.turn) * k
     p.bend += (bend - p.bend) * k
+    p.deviation += (deviation - p.deviation) * k
     p.k = Math.max(p.k, k)
   }
   /** Nobody lifts the upper arm straight up beside the ear: above HIGH the elbow goes out to the side and the forearm does the rest. */
@@ -164,6 +172,7 @@ export class Limb extends Chain {
       if (S.dot(n) < -0.2 && fold < 0.3) S.negate()
       n.lerp(S, ease(fold, 0.03, 0.28)).normalize()
     }
+    if (this.arm && E.dot(W) < elbowCos) W.copy(E).applyAxisAngle(n, ELBOW)
     facing(E, n, high).multiply(this.highRest)
     facing(W, n, low).multiply(this.lowRest)
     // shoulder or hip end: plain swing out of the body
@@ -184,8 +193,12 @@ export class Limb extends Chain {
       turn += (p.turn - turn) * p.k
       const a = side * turn * 1.5
       this.lowRoll.quaternion.setFromAxisAngle(below, a)
-      tip.quaternion.copy(this.lowRoll.quaternion).multiply(step.setFromAxisAngle(this.thumb, side * p.bend * p.k))
-      p.turn = p.bend = p.k = 0
+      const bend = clamp(p.bend * p.k, -WRIST_BEND, WRIST_BEND)
+      const deviation = clamp(p.deviation * p.k, -WRIST_SIDE, WRIST_SIDE)
+      tip.quaternion.copy(this.lowRoll.quaternion)
+      if (bend) tip.quaternion.multiply(step.setFromAxisAngle(this.thumb, side * bend))
+      if (deviation) tip.quaternion.multiply(step.setFromAxisAngle(S.crossVectors(below, this.thumb), side * deviation))
+      p.turn = p.bend = p.deviation = p.k = 0
     } else {
       rel.copy(low).invert().multiply(held)
       // Preserve floor contact when the shin flexes in a low stance.
