@@ -5,23 +5,23 @@ const { abs, atan2, cos, exp, hypot, PI, sin } = Math
 const wrap = (a: number) => atan2(sin(a), cos(a))
 
 // Distances in metres. Cycle length, track half-width, knee pickup, compression,
-// weight transfer, torso lead, shoulder swing and idle beats per second.
-function style(stride: number, track: number, lift: number, bob: number, sway: number, lean: number, swing: number, beat: number) {
-  return { stride, track, lift, bob, sway, lean, swing, beat }
+// weight transfer, torso lead, shoulder swing, idle Hz and running steps/min.
+function style(stride: number, track: number, lift: number, bob: number, sway: number, lean: number, swing: number, beat: number, cadence: number) {
+  return { stride, track, lift, bob, sway, lean, swing, beat, cadence }
 }
 export const gaitStyles = {
-  ember:  style(1.26, .146, .153, .045, .054, .085, .17, 1.76),
-  basalt: style(1.48, .247, .218, .052, .084, .141, .21, .81),
-  nova:   style(1.29, .118, .213, .053, .036, .052, .14, 1.49),
-  kite:   style(1.34, .104, .238, .033, .041, .028, .12, 1.08),
-  brass:  style(1.08, .228, .161, .038, .093, .105, .23, .93),
-  veil:   style(1.42, .163, .131, .019, .042, .253, .09, .72),
-  tide:   style(1.39, .158, .172, .037, .078, .107, .24, 1.23),
-  pollen: style(1.32, .189, .197, .043, .099, .042, .31, 1.16),
-  rime:   style(1.28, .113, .179, .029, .039, .034, .16, 1.34),
-  dusk:   style(1.47, .143, .164, .024, .063, .114, .18, .87),
-  flare:  style(1.22, .128, .187, .042, .048, .103, .20, 1.61),
-  slate:  style(1.38, .126, .142, .023, .032, .007, .11, .76),
+  ember:  style(1.26, .146, .153, .045, .054, .085, .17, 1.76, 178),
+  basalt: style(1.48, .247, .218, .052, .084, .141, .21, .81, 168),
+  nova:   style(1.29, .118, .213, .053, .036, .052, .14, 1.49, 182),
+  kite:   style(1.34, .104, .238, .033, .041, .028, .12, 1.08, 191),
+  brass:  style(1.08, .228, .161, .038, .093, .105, .23, .93, 174),
+  veil:   style(1.42, .163, .131, .019, .042, .253, .09, .72, 186),
+  tide:   style(1.39, .158, .172, .037, .078, .107, .24, 1.23, 185),
+  pollen: style(1.32, .189, .197, .043, .099, .042, .31, 1.16, 184),
+  rime:   style(1.28, .113, .179, .029, .039, .034, .16, 1.34, 180),
+  dusk:   style(1.47, .143, .164, .024, .063, .114, .18, .87, 176),
+  flare:  style(1.22, .128, .187, .042, .048, .103, .20, 1.61, 188),
+  slate:  style(1.38, .126, .142, .023, .032, .007, .11, .76, 179),
 } satisfies Record<FighterId, ReturnType<typeof style>>
 
 class Foot {
@@ -122,12 +122,14 @@ export class Footwork {
     this.weight = mix(this.weight, moving ? 1 : 0, k)
     this.side = mix(this.side, moving ? dx : 0, k)
     this.forward = mix(this.forward, moving ? dz : 0, k)
-    this.run = mix(this.run, sprint ? ease(speed, 1.6, 3.4) : 0, 1 - exp(-dt * 15))
+    this.run = mix(this.run, sprint ? ease(speed, 1.6, 3) : 0, 1 - exp(-dt * 15))
 
     const lateral = abs(dx)
     const back = Math.max(0, -dz)
-    const stride = Math.min(1.32, style.stride) * (1 - .32 * lateral - .13 * back + .41 * this.run)
-    const interval = mix(clamp(stride / (2 * speed || 1), .165, guard ? .36 : .34), .088, pivot)
+    const stride = Math.min(1.32, style.stride) * (1 - .32 * lateral - .13 * back)
+    const walk = clamp(stride / (2 * speed || 1), .165, guard ? .36 : .34)
+    const running = this.run * ease(dz, .45, .94)
+    const interval = mix(mix(walk, 60 / style.cadence, running), .088, pivot)
     const walking = moving || pivot > .1
     this.idle = walking ? 0 : this.idle + dt
     const tap = !quiet && this.idle > 2.3 / style.beat + .68
@@ -159,8 +161,10 @@ export class Footwork {
     const urgent = walking && this.stepping && support.progress === 1 && behind > .1
       ? Math.max(ease(behind, .22, .39), ease(reach, .33, .49)) : 0
     const step = dt / (walking ? interval : .19) * (1 + urgent * .65 * (1 - this.run))
-    const flight = .27 * this.run
-    if (urgent === 1 && this.run > .5) this.remaining = 0
+    // Keep contact travel within leg reach. At higher speeds the extra
+    // stride comes from more time in flight, not reaching out farther.
+    const flight = running * clamp(1 - .72 / (speed * interval || 1), .26, .58)
+    if (urgent === 1 && this.run > .5 && behind > .44) this.remaining = 0
     // Preserve fractional contact times across frame boundaries.
     const release = this.stepping && support.progress === 1 && this.remaining < step
     const residual = clamp(step - this.remaining, 0, step)

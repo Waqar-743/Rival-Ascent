@@ -327,7 +327,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small
     const leg = sides[0].leg
     const high = leg.a + leg.b + sole - leg.upper.position.y
     const sink = ninja ? .194 : pollen ? .154 : brass ? .136 : big ? .124 : boxer || dragon ? .108 : agent || crane ? .063 : .087
-    const height = high - sink - (guard ? .048 : 0) - .018 * sprint
+    const height = high - mix(sink, .068 + .17 * sink, sprint) - (guard ? .048 : 0)
     hip.position.y = mix(hip.position.y, height - bob * compression * (style.bob + .007 * sprint), weight)
       + idle * (.009 * breath - style.bob * .36 * cos(beat)) - land * .145
     hip.position.x = hip.position.x * (1 - weight) - shift * style.sway * compression + idle * style.sway * .47 * rock + side * (.052 + drive)
@@ -335,7 +335,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small
     const wind = twist * (.146 + .073 * sprint) * weight * compression
     hip.rotateY(wind - side * .17 + steps.turn * .1)
     hip.rotateZ(.067 * shift + idle * .023 * rock)
-    const pitch = (style.lean + .196 * sprint) * forward + drive * 1.18 + land * .33
+    const pitch = (style.lean + (pollen ? -.047 : .065) * sprint) * forward + drive * 1.18 + land * .33
     spine.rotateX(pitch + idle * .027 * breath)
     spine.rotateY(-wind * 1.55 + side * .27 + idle * .055 * rock)
     spine.rotateZ(-side * .18 - shift * style.sway * 1.58)
@@ -484,7 +484,16 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small
       const { s, leg } = sides[i]
       const foot = steps.feet[i]
       leg.pole.set(s * (brass ? .65 : .31) + .43 * side, 0, 1)
-      leg.solve()
+      // Drive recovery from the thigh. Blend out of the support pose and
+      // back into the landing target, leaving the ankle free in mid-swing.
+      const t = foot.progress
+      const free = last === 'walkout' ? 0 : ease(steps.run, .55, .95) * ease(steps.forward, .5, .95) * pulse(t, 0, .2, .64, .95)
+      if (free) {
+        const drive = (steps.style.cadence - 168) / 23
+        const thigh = mix(-.19, .7 + .18 * drive, ease(t, 0, .61))
+        const knee = .62 + (1.04 + .21 * drive) * pulse(t, 0, .39, .42, .93)
+        leg.solve(1, free, thigh, knee, s * (steps.style.track - .105))
+      } else leg.solve()
       // A sharp change of facing rolls the foot around the planted heel.
       leg.orient(foot.pitch, clamp(foot.angle, -.72, .72), 0)
     }

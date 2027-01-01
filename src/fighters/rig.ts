@@ -42,16 +42,24 @@ export class Chain {
     this.a = lower.position.length()
     this.b = tip.position.length()
   }
-  solve(weight = 1) {
+  solve(weight = 1, free = 0, thigh = 0, knee = 0, spread = 0) {
     const { upper, lower, tip, a, b } = this
-    dir.subVectors(this.goal, point(upper, axis))
-    const d = clamp(dir.length(), Math.abs(a - b) + 0.005, a + b - 0.0005)
-    dir.normalize()
-    const h = (d * d + a * a - b * b) / (2 * d)
-    bend.copy(this.pole).addScaledVector(dir, -dir.dot(this.pole)).normalize()
-    bend.multiplyScalar(Math.sqrt(Math.max(0, a * a - h * h))).addScaledVector(dir, h)
+    if (free < 1) {
+      dir.subVectors(this.goal, point(upper, axis))
+      const d = clamp(dir.length(), Math.abs(a - b) + 0.005, a + b - 0.0005)
+      dir.normalize()
+      const h = (d * d + a * a - b * b) / (2 * d)
+      bend.copy(this.pole).addScaledVector(dir, -dir.dot(this.pole)).normalize()
+      bend.multiplyScalar(Math.sqrt(Math.max(0, a * a - h * h))).addScaledVector(dir, h)
+      dir.multiplyScalar(d).sub(bend)
+    }
+    // Model-space pitch. The shin folds relative to the advancing thigh.
+    if (free) {
+      bend.lerp(axis.set(spread, -Math.cos(thigh), Math.sin(thigh)).multiplyScalar(a), free)
+      dir.lerp(axis.set(spread, -Math.cos(thigh - knee), Math.sin(thigh - knee)).multiplyScalar(b), free)
+    }
     aim(upper, lower, bend, weight, true)
-    aim(lower, tip, dir.multiplyScalar(d).sub(bend), weight, false)
+    aim(lower, tip, dir, weight, false)
   }
   orient(x: number, y: number, z: number, weight = 1) {
     inv.setFromRotationMatrix(this.lower.matrixWorld).invert()
