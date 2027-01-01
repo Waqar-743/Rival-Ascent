@@ -50,6 +50,8 @@ export class Footwork {
   forward = 0
   transfer = 0
   twist = 0
+  elbow = 0
+  wrist = 0
   bounce = 0
   turn = 0
   private previousYaw = 0
@@ -72,6 +74,10 @@ export class Footwork {
     const phase = time * 1.25 / stride
     this.transfer = -sin(2 * PI * phase)
     this.twist = cos(2 * PI * phase)
+    // The film can seek backwards. Evaluate both delayed beats analytically.
+    const lag = this.armLag * 2 * PI * 1.25 / stride
+    this.elbow = cos(2 * PI * phase - lag)
+    this.wrist = cos(2 * PI * phase - 2 * lag)
     this.bounce = -cos(4 * PI * phase)
     for (const foot of this.feet) {
       const s = foot.sign
@@ -86,6 +92,9 @@ export class Footwork {
     }
   }
 
+  // The heavier, slower guards follow through longer than the quick boxers.
+  private get armLag() { return .015 + .042 * this.style.swing + .009 / this.style.beat }
+
   update(dt: number, x: number, z: number, yaw: number, speed: number, dx: number, dz: number, sprint: boolean, guard: boolean, quiet: boolean) {
     const { feet, width, depth, style } = this
     const c = cos(yaw), sn = sin(yaw)
@@ -93,6 +102,7 @@ export class Footwork {
       this.previousYaw = yaw
       this.bounce = -1
       this.transfer = 0
+      this.elbow = this.wrist = 0
       this.weight = this.run = this.twist = this.side = this.forward = this.turn = this.idle = 0
       this.stepping = false
       this.active = true
@@ -214,6 +224,11 @@ export class Footwork {
     const rise = mix(2 * bounce - 1, cos(2 * PI * (this.remaining + .13)), this.run)
     this.bounce = mix(this.bounce, rise, 1 - exp(-dt * 39))
     this.twist = mix(this.twist, clamp(twist, -1, 1), 1 - exp(-dt * 32))
+    // Two cascaded lags. Include the sample interval so the delay in seconds
+    // stays the same at 30 and 60 Hz. Only free movement uses these signals.
+    const follow = dt / (this.armLag + dt)
+    this.elbow = mix(this.elbow, this.twist, follow)
+    this.wrist = mix(this.wrist, this.elbow, follow)
     if (!walking) this.stepping = false
   }
 }
