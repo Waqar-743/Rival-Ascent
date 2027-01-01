@@ -59,6 +59,8 @@ export class Lockstep {
   private blocked = 0
   private waits = 0
   private quiet = 0
+  private sinceTrim = Infinity
+  private settle = 1.5
   private roughWindows = 0
   private peerWait = 0
   private lastPeerWait = 0
@@ -148,15 +150,28 @@ export class Lockstep {
       const rough = this.waits || this.peerWait > this.lastPeerWait
       this.lastPeerWait = this.peerWait
       this.quiet = rough ? 0 : this.quiet + this.seconds
+      this.sinceTrim += this.seconds
       this.roughWindows = rough ? this.roughWindows + 1 : 0
       let next = this.delay
       if (this.waits > 1 && this.blocked >= .08 && stats.speed < 1.05) next += this.blocked >= .2 ? 6 : 2
       // Two consecutive samples with shorter gaps warrant one display
       // refresh of headroom. Never add delay for an isolated hiccup.
       else if (this.roughWindows >= 2 && stats.speed < 1.05) next += 2
-      else if (this.quiet >= 1.5) { next--; this.quiet = 0 }
+      else if (this.quiet >= this.settle) { next--; this.quiet = 0 }
       next = Math.min(maxDelay, Math.max(floor, next))
       if (next !== this.delay) {
+        // A radio delivering in bursts can be quiet precisely because the
+        // queue fits the gap. If a trim immediately starved the peer, wait
+        // longer before trying again. Resume normal draining after success.
+        if (next < this.delay) {
+          this.sinceTrim = 0
+          this.settle = 1.5
+        } else if (this.sinceTrim < 2) {
+          // Within the normal lobby range, undo just the last tick for
+          // small gaps. Longer radio batches still need a full frame.
+          if (this.blocked < .08 && this.delay <= 18) next = this.delay + 1
+          this.settle = 5
+        }
         this.roughWindows = 0
         this.delay = next
         this.send('fightDelay', this.step, { delay: next })

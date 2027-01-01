@@ -287,6 +287,14 @@ test('short recurring hotspot gaps are smoothed whichever phone hosts', () => {
   }
 })
 
+test('a 200 ms hotspot burst keeps its headroom with a 30 Hz host', () => {
+  const result = hotspot({ rtt: 60, batch: 200, loss: .05, seed: 4 }, [30, 60])
+  assert.ok(result.speed >= .999 && result.speed <= 1.001)
+  assert.ok(result.stalls[0] + result.stalls[1] < 100)
+  assert.ok(result.peak.every(ms => ms <= 275))
+  assert.ok(result.reaction.every(ms => ms > 0 && ms <= 234))
+})
+
 test('hotspot clock survives batched delivery, asymmetric displays and missed frames', () => {
   const normal = hotspot({ rtt: 14, dropFast: 240 }, [45, 60])
   const busy = hotspot({ rtt: 80, jitter: 30, loss: .05 }, [30, 120], 500)
