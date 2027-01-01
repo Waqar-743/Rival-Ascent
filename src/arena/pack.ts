@@ -81,7 +81,6 @@ export async function picture(name: string, renderer: T.WebGLRenderer, { mips = 
     const blob = new Blob([await loadBytes(url(name + '.avif'))], { type: 'image/avif' })
     const start = performance.now()
     const width = name.endsWith('-sky') ? Math.min(renderer.capabilities.maxTextureSize, lite === 2 ? 2048 : small ? 3072 : 6144)
-      : lite && name.endsWith('-detail') ? 512
       : lite === 2 && name.endsWith('-props') ? 768
       : small && name.endsWith('-floor') ? 1024 : small && name === 'crowd' ? 1440 : undefined
     const image = await bitmap(blob, {

@@ -24,7 +24,7 @@ export async function loadArena(id: ArenaId, stage: Stage, smallTextures = false
     pack(id),
     image(id + '-sky', { mips: false, wrap: true }),
     image(id + '-floor'),
-    lite === 2 ? null : image(id + '-detail', { wrap: true }),
+    lite ? null : image(id + '-detail', { wrap: true }),
     (lite ? loadBytes(phoneSheet).then(bytes => phoneSpectators(bytes, renderer)) : image('crowd'))
       .catch(() => null), // A missing crowd must never prevent a match.
     has(id + '-props.avif') ? image(id + '-props') : null,
@@ -62,7 +62,7 @@ export async function loadArena(id: ArenaId, stage: Stage, smallTextures = false
   ])
   const fixedShade = shade.count - places.length
   group.userData.light = info
-  group.add(view, floor(ground, relief, info, time, feet, { ...set.floor, uniforms: { cheer: energy, ...set.floor?.uniforms } }), shade, sun, sun.target)
+  group.add(view, floor(ground, relief, info, time, feet, { ...set.floor, lite, uniforms: { cheer: energy, ...set.floor?.uniforms } }), shade, sun, sun.target)
   if (folk) group.add(folk)
   if (setPieces) group.add(setPieces.group)
   const animate = set.life?.({ group, info, time, energy, rnd, pieces: setPieces?.pieces ?? {} })
@@ -145,7 +145,7 @@ export async function loadArena(id: ArenaId, stage: Stage, smallTextures = false
       shadow.autoUpdate = !lite && !emergency
       shadow.needsUpdate = shadow.autoUpdate || !skipShadow || !shadow.map
       skipShadow = !shadow.autoUpdate && shadow.needsUpdate
-      const size = lite || emergency ? 384 : stage.quality === 'low' ? 512 : stage.quality === 'medium' ? 1024 : 2048
+      const size = lite ? 256 : emergency ? 384 : stage.quality === 'low' ? 512 : stage.quality === 'medium' ? 1024 : 2048
       if (shadow.mapSize.x !== size) {
         shadow.mapSize.set(size, size)
         shadow.needsUpdate = true // Three resizes the existing target on this pass
