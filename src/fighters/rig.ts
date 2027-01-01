@@ -34,6 +34,10 @@ export class Chain {
   b: number
   goal = new T.Vector3()
   pole = new T.Vector3()
+  protected direct = false
+  protected upperDirection = new T.Vector3()
+  protected lowerDirection = new T.Vector3()
+  protected tipRotation = new T.Quaternion()
   constructor(
     public upper: T.Bone,
     public lower: T.Bone,
@@ -42,7 +46,7 @@ export class Chain {
     this.a = lower.position.length()
     this.b = tip.position.length()
   }
-  solve(weight = 1, free = 0, thigh = 0, knee = 0, spread = 0) {
+  solve(weight = 1, free = 0, thigh = 0, knee = 0, spread = 0, direct = false) {
     const { upper, lower, tip, a, b } = this
     if (free < 1) {
       dir.subVectors(this.goal, point(upper, axis))
@@ -58,10 +62,25 @@ export class Chain {
       bend.lerp(axis.set(spread, -Math.cos(thigh), Math.sin(thigh)).multiplyScalar(a), free)
       dir.lerp(axis.set(spread, -Math.cos(thigh - knee), Math.sin(thigh - knee)).multiplyScalar(b), free)
     }
+    // Fully controlled, bent limbs have a unique hinge plane. Settle
+    // can use these directions directly without posing the chain twice.
+    // Near extension keep the clip twist as a reference for the hinge.
+    if (direct) {
+      this.upperDirection.copy(bend).normalize()
+      this.lowerDirection.copy(dir).normalize()
+      if (Math.abs(this.upperDirection.dot(this.lowerDirection)) < .95) {
+        this.direct = true
+        return
+      }
+    }
     aim(upper, lower, bend, weight, true)
     aim(lower, tip, dir, weight, false)
   }
   orient(x: number, y: number, z: number, weight = 1) {
+    if (this.direct) {
+      this.tipRotation.setFromEuler(e.set(x, y, z, 'YXZ'))
+      return
+    }
     inv.setFromRotationMatrix(this.lower.matrixWorld).invert()
     this.tip.quaternion.slerp(inv.multiply(q.setFromEuler(e.set(x, y, z, 'YXZ'))), weight)
     this.tip.updateMatrixWorld(true)
@@ -101,11 +120,17 @@ export function floorProbe(mesh: T.SkinnedMesh) {
     }
     return Array.from(points)
   })
+  const radius = hull.map(list => Math.sqrt(Math.max(0, ...list.map(v => v.lengthSq()))))
+  // Test soles first so even the first torso and head can be rejected.
+  const order = bones.map((_, i) => i).filter(i => hull[i].length)
+    .sort((a, b) => Number(bones[b].name.startsWith('Foot')) - Number(bones[a].name.startsWith('Foot')))
   return () => {
     let min = Infinity
-    for (let i = 0; i < bones.length; i++) {
+    for (let k = 0; k < order.length; k++) {
+      const i = order[k]
       const m = bones[i].matrixWorld.elements,
         pts = hull[i]
+      if (m[13] - radius[i] > min) continue
       for (let j = 0; j < pts.length; j++) {
         const v = pts[j]
         min = Math.min(min, m[1] * v.x + m[5] * v.y + m[9] * v.z + m[13])

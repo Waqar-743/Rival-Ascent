@@ -114,6 +114,13 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small
   mesh.receiveShadow = !lite
   mesh.frustumCulled = false
   const bones = mesh.skeleton.bones
+  // Bone animation reads quaternions exclusively. Euler writes here are
+  // always full rotation.set() calls. Avoid converting each intermediate
+  // IK quaternion back to three unused Euler angles. Keep the root synced.
+  for (const bone of bones) {
+    const rotation = bone.quaternion as T.Quaternion & { _onChange?(fn: () => void): void }
+    rotation._onChange?.(() => {})
+  }
   const byName: Record<string, T.Bone> = Object.fromEntries(bones.map((b) => [b.name, b]))
   const { Hips: hip, Spine: spine, Chest: chest, Head: head, Turn: turn } = byName
   const top = turn ?? hip
@@ -273,7 +280,9 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small
         nodes[i].position.lerp(v.fromArray(from, i * 7), w)
         nodes[i].quaternion.slerp(q.fromArray(from, i * 7 + 3), w)
       }
-    top.updateMatrixWorld(true)
+    // Gait already refreshed the trunk and each solved chain. Only a
+    // subsequent pose blend can have invalidated those matrices.
+    if (w || (last !== 'free' && last !== 'guard')) top.updateMatrixWorld(true)
     if (w > 0 && switchingGuard) solveSteps(dt)
     const footwork = (last === 'free' || last === 'guard' || last === 'walkout') && (w === 0 || switchingGuard)
     for (let i = 0; i < 2; i++) {
@@ -288,7 +297,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small
     for (const {arm,leg} of sides) {
       leg.stabilize(dt)
       arm.stabilize(dt)
-      leg.smooth(damping * ease(point(leg.tip,v).y,sole+.026,sole+.14))
+      leg.smooth(damping && damping * ease(point(leg.tip,v).y,sole+.026,sole+.14))
       arm.smooth(damping, armTurn)
     }
     root.updateMatrixWorld(true)
@@ -458,7 +467,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small
           )
           arm.pole.set(s * (.54 - .32 * sprint), -1 + sprint * .25, -.48 - sprint)
           arm.pole.z += .72 * lead
-          arm.solve(weight)
+          arm.solve(weight, 0, 0, 0, 0, age >= stanceBlend && weight > .999999)
         }
         arm.hold(rest, lead * .34, weight, lead * .14)
       }
@@ -493,12 +502,13 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small
       // back into the landing target, leaving the ankle free in mid-swing.
       const t = foot.progress
       const free = last === 'walkout' ? 0 : ease(steps.run, .55, .95) * ease(steps.forward, .5, .95) * pulse(t, 0, .2, .64, .95)
+      const direct = age >= stanceBlend && (last === 'free' || last === 'guard')
       if (free) {
         const drive = (steps.style.cadence - 168) / 23
         const thigh = mix(-.19, .7 + .18 * drive, ease(t, 0, .61))
         const knee = .62 + (1.04 + .21 * drive) * pulse(t, 0, .39, .42, .93)
-        leg.solve(1, free, thigh, knee, s * (steps.style.track - .105))
-      } else leg.solve()
+        leg.solve(1, free, thigh, knee, s * (steps.style.track - .105), direct)
+      } else leg.solve(1, 0, 0, 0, 0, direct)
       // A sharp change of facing rolls the foot around the planted heel.
       leg.orient(foot.pitch, clamp(foot.angle, -.72, .72), 0)
     }

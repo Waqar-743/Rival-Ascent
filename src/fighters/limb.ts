@@ -174,23 +174,33 @@ export class Limb extends Chain {
   /** Call once per frame when every joint is where it should be. */
   settle(turn = 0.35, planted = false) {
     const { upper, lower, tip, along, below, hinge, side } = this
-    point(upper, S)
-    point(lower, E)
-    point(tip, W)
-    held.setFromRotationMatrix(tip.matrixWorld)
-    W.sub(E).normalize()
-    E.sub(S).normalize()
+    if (this.direct) {
+      E.copy(this.upperDirection)
+      W.copy(this.lowerDirection)
+      held.copy(this.tipRotation)
+      this.direct = false
+    } else {
+      point(upper, S)
+      point(lower, E)
+      point(tip, W)
+      if (!this.arm) held.setFromRotationMatrix(tip.matrixWorld)
+      W.sub(E).normalize()
+      E.sub(S).normalize()
+    }
     root.setFromRotationMatrix(this.trunk.matrixWorld)
     if (this.arm) this.ease(E)
     // hinge: where the pose bends if it bends, otherwise where it already points
-    n.copy(hinge).applyQuaternion(high.setFromRotationMatrix(upper.matrixWorld))
-    n.addScaledVector(E, -n.dot(E)).normalize()
     S.crossVectors(E, W)
     const fold = S.length()
-    if (fold > 0.03) {
-      S.divideScalar(fold)
-      if (S.dot(n) < -0.2 && fold < 0.3) S.negate()
-      n.lerp(S, ease(fold, 0.03, 0.28)).normalize()
+    if (fold >= .3) n.copy(S).divideScalar(fold)
+    else {
+      n.copy(hinge).applyQuaternion(high.setFromRotationMatrix(upper.matrixWorld))
+      n.addScaledVector(E, -n.dot(E)).normalize()
+      if (fold > 0.03) {
+        S.divideScalar(fold)
+        if (S.dot(n) < -0.2) S.negate()
+        n.lerp(S, ease(fold, 0.03, 0.28)).normalize()
+      }
     }
     if (this.arm && E.dot(W) < elbowCos) W.copy(E).applyAxisAngle(n, ELBOW)
     facing(E, n, high).multiply(this.highRest)
