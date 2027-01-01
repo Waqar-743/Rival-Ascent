@@ -88,8 +88,6 @@ export function createStage(canvas: HTMLCanvasElement, initial: Parameters<Stage
   }
   const shrink = step('frame', 'gl_FragColor=vec4(soft(0.,1.),1.);'),
     halo = step('small', 'vec3 g=soft(1.6,7.),h=soft(3.6,30.);gl_FragColor=vec4(sqrt((g*g+h*h)*.5),1.);')
-  // Keep a single scene colour space so a hit doesn't switch every
-  // material to a different program. One colour tap in ordinary play.
   // Only films and impacts sample neighbouring pixels. Keep coordinates
   // and depth high precision, with half precision for bounded colours.
   const simple = new T.Mesh(sheet, new T.ShaderMaterial({
@@ -118,7 +116,7 @@ export function createStage(canvas: HTMLCanvasElement, initial: Parameters<Stage
        +texture2D(frame,v-vec2(0.,d.y)-b).rgb;
      c=mix(c,soft/3.,max(.75*step(.001,blur),min(.8,r)));
    }
-   c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,max(0.,1.03+grade.z));
+   c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,max(0.,1.+grade.z));
    gl_FragColor=vec4(mix(c,vec3(1.),grade.w),1.);
    #include <colorspace_fragment>
    gl_FragColor.rgb*=1.-grade.y;
@@ -331,9 +329,8 @@ export function createStage(canvas: HTMLCanvasElement, initial: Parameters<Stage
       if (!tried) tryOut()
       if (!lite) renderer.initRenderTarget(copy) // the first blur must not allocate it in a fight
       const start = performance.now()
-      // Use one output colour space for the whole session, including on
-      // automatic changes. Compile the alternate costume shader in the same
-      // traversal without drawing a second fighter or a second scene.
+      // Three builds different programs for the linear target and the sRGB
+      // canvas. Warm both (including the veiled costume) before a match.
       const bodies: T.Mesh[] = [], hidden: T.Object3D[] = []
       scene.traverse(o => { if (o.userData.spare) bodies.push(o as T.Mesh) })
       const fight = bodies.length > 1
@@ -346,7 +343,12 @@ export function createStage(canvas: HTMLCanvasElement, initial: Parameters<Stage
       try {
         if (fight) for (const o of bodies) o.material = [o.material as T.Material, o.userData.spare]
         renderer.setRenderTarget(page)
-        done = renderer.compileAsync(fight ? scene : subjects, camera, scene)
+        const objects = fight ? scene : subjects
+        done = renderer.compileAsync(objects, camera, scene)
+        if (lite && page) {
+          renderer.setRenderTarget(null)
+          done = Promise.all([done, renderer.compileAsync(objects, camera, scene), renderer.compileAsync(simple, camera)])
+        }
       } finally {
         bodies.forEach((o, i) => { o.material = original[i] })
         renderer.setRenderTarget(null)
@@ -377,7 +379,9 @@ export function createStage(canvas: HTMLCanvasElement, initial: Parameters<Stage
       const begin = performance.now()
       if (auto && dt > 0) changeStep(stage.pacing ? stage.pacing.next(rung, false) : pace.sample(rung, dt))
       renderer.info.reset()
-      const post = chain
+      // Most fight frames need neither colour nor depth as a texture.
+      const post = chain && (!lite || fx.aperture > 0 || fx.radialBlur > 0 ||
+        fx.letterbox > 0 || fx.fade > 0 || fx.flash > 0 || fx.saturation !== 0)
       const page = fx.aperture && target.samples && !depthCopies ? plain : target
       renderer.setRenderTarget(post ? page : null)
       renderer.render(scene, camera)
