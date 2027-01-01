@@ -388,16 +388,16 @@ export function effects(stage: Stage) {
     if (!view.root.visible) return
     const wide = view.id === 'basalt' ? 1.22 : 1
     layer(0)
-    cell('dot')
+    air.contact()
     view.socket('hips', center)
-    ink(clamp(1.35 - center.y * 0.75) * (lite === 2 ? 1.25 : 0.8), 0)
-    flat(center.x, 0.012, center.z, (lite === 2 ? 1.18 : .95) * wide)
+    ink(clamp(1.35 - center.y * 0.75) * (lite === 2 ? 1.1 : 0.8), 0)
+    flat(center.x, 0.012, center.z, (lite === 2 ? 1.04 : lite ? .9 : .95) * wide)
     for (let i = 0; i < 2; i++) {
       view.socket(i ? 'footL' : 'footR', center)
       const k = clamp((0.42 - center.y) / 0.3)
       if (!k) continue
       ink(0.85 * k, 0)
-      flat(center.x + 0.055 * sin(view.root.rotation.y), 0.015, center.z + 0.055 * cos(view.root.rotation.y), (lite === 2 ? .39 : .27) * wide)
+      flat(center.x + 0.055 * sin(view.root.rotation.y), 0.015, center.z + 0.055 * cos(view.root.rotation.y), (lite ? .325 : .27) * wide)
     }
   }
   /** Little things that hang round a fighter in the menus. */

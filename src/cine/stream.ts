@@ -108,6 +108,17 @@ void main(){
   material.forceSinglePass = true
   const fullShader = material.fragmentShader
   const simpleShader = fullShader
+    // A solid contact mark needs neither atlas nor heat ramp. Encode the
+    // transmitted light in the destination space so the switch to film
+    // blending doesn't brighten the ground under the fighters.
+    .replace('vec3 t=how', `if(how.x < -1.5){
+      vec2 p=at.xy*2.-1.;
+      float f=max(0.,1.-dot(p,p));
+      float a=min(.94,ink.a*f*f*f);
+      gl_FragColor=vec4(0.,0.,0.,1.-linearToOutputTexel(vec4(1.-a)).r);
+      return;
+    }
+    vec3 t=how`)
     .replace('mix(texture2D(sheet,at.xy).rgb,texture2D(sheet,at.zw).rgb,how.x)', 'texture2D(sheet,at.xy).rgb')
     .replace('film(ink.rgb*(.24+.76*t.g))', 'min(vec3(1.),ink.rgb*(.24+.76*t.g))')
     .replace('film(pow(vec3(t.b+1e-4),hot.rgb)*hot.a*how.z)', 'min(vec3(1.),pow(vec3(t.b+1e-4),hot.rgb)*hot.a*how.z)')
@@ -153,6 +164,12 @@ void main(){
   }
   function layer(i: 0 | 1 | 2) {
     on = i
+  }
+  function contact() {
+    if (!simple) return cell('dot')
+    turn = -2
+    x0 = y0 = 0
+    w0 = h0 = 1
   }
   /** The electric burst of a big hit. It has its own picture, chosen by a negative frame blend. */
   function bolt() {
@@ -385,6 +402,7 @@ void main(){
     layer,
     cell,
     bolt,
+    contact,
     still,
     sprite,
     post,
