@@ -123,7 +123,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     const leave = async () => { adb('shell', 'input', 'keyevent', 'HOME'); for (let i = 0, calm = 0; i < 25; i++) { await sleep(1000); calm = (await p.run('document.hidden')) && !sound() ? calm + 1 : 0; if (calm === 3) return true } return false }
     ok('silent in the background', await leave())
     let quiet = 0; for (const gap of [0, 100, 200, 300, 400, 500]) { adb('shell', 'am', 'start', '-n', APP + '/com.rivalascent.game.MainActivity'); await sleep(gap); if (await leave()) quiet++ }
-    ok('silent when leaving right after coming back', quiet === 6, quiet + ' of 6'); start(); ok('leaving pauses the fight', await p.until('!document.hidden', 60) && (await page()) === 'pause'); await p.tap('[data-id=resume]'); ok('goes on', await on('match')); await sleep(2500); ok('sound plays', sound())
+    ok('silent when leaving right after coming back', quiet === 6, quiet + ' of 6'); start(); ok('leaving pauses the fight', await p.until('!document.hidden && document.hasFocus()', 60) && (await page()) === 'pause'); await sleep(500); await p.tap('[data-id=resume]'); ok('goes on', await on('match')); await sleep(2500); ok('sound plays', sound())
     p.back(); await on('pause'); await p.tap('[data-id=quit]'); ok('quit', await on('menu'))
   })
   await step('two players', async () => {
