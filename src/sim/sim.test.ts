@@ -207,6 +207,27 @@ test('every fighter has a turning kick on the ground and a kick in the air', () 
   }
 })
 
+test('a pad wakes touch-only input immediately and disconnect clears held buttons', () => {
+  let calls = 0, connected = false
+  const events = new EventTarget()
+  const input = createInput(Object.assign(events, {
+    ongamepadconnected: null,
+    performance: { now: () => 123 },
+    navigator: { getGamepads() {
+      calls++
+      return connected ? [{ connected, buttons: { 5: { pressed: true } }, axes: [] }] : [null]
+    } },
+  }) as unknown as Window)
+  for (let i = 0; i < 120; i++) input.read(0)
+  assert.equal(calls, 1)
+  connected = true
+  events.dispatchEvent(new Event('gamepadconnected'))
+  assert.equal(input.read(0).guard, true)
+  connected = false
+  assert.equal(input.read(0).guard, false)
+  assert.equal(input.device, 'keyboard')
+})
+
 test('arrows on the screen run only when they are told to', () => {
   let t = 0
   const input = createInput({ performance: { now: () => t }, navigator: {}, addEventListener() {} } as unknown as Window)

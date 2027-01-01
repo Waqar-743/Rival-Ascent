@@ -5,6 +5,7 @@ import challengers from './challengers.webp?url'
 import roster from './roster.webp?url'
 import { face, icon, logo, sprite } from './art'
 import { makeHud } from './match'
+import { gamepads } from '../sim/input'
 import { meter } from '../render/meter'
 import { Speed } from './speed'
 import { makeBench, mirrorLayouts } from './bench'
@@ -87,6 +88,7 @@ const row = (id: string, label: string, value: string | number) =>
   button(id, `${label}<b>‹ &nbsp; ${value} &nbsp; ›</b>`, 'row')
 const wrap = (i: number, n: number) => (i + n) % n
 export function createUI(root: HTMLElement, host: PhoneHost): UI & { phones: ReturnType<typeof makePhones> | null } {
+  const connected = gamepads(window)
   const demo = import.meta.env.DEV && location.hash === '#phones'
   const phones = inApp || demo ? makePhones(demo ? fakeLink() : createLink(window.rivalLink), host, id => {
     page = 'phones'
@@ -840,7 +842,7 @@ export function createUI(root: HTMLElement, host: PhoneHost): UI & { phones: Ret
         if (delay && delay.textContent !== phones!.delay()) delay.textContent = phones!.delay()
       }
       let mask = 0
-      for (const g of navigator.getGamepads?.() || []) {
+      for (const g of connected()) {
         if (!g) continue
         for (let i = 0; i < 16; i++) if (g.buttons[i]?.pressed) mask |= 1 << i
         if (g.axes[0] < -0.6) mask |= 1 << 14

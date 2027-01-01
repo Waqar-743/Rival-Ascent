@@ -25,6 +25,21 @@ const second = mapping(
   'ArrowLeft ArrowRight ArrowUp ArrowDown ShiftRight Numpad1 Numpad2 Numpad3 Numpad4 Numpad5 Numpad6',
 )
 const padMap = [14, 15, 12, 13, 7, 2, 0, 3, 4, 5, 6, 1]
+// getGamepads creates a new list for every query. In a touch-only fight
+// there's no reason to request one on each of the 120 simulation ticks.
+export function gamepads(target: Window) {
+  const empty: (Gamepad | null)[] = []
+  const events = 'ongamepadconnected' in target
+  let poll = true
+  target.addEventListener('gamepadconnected', () => { poll = true })
+  target.addEventListener('focus', () => { poll = true })
+  return () => {
+    if (!poll) return empty
+    const list = target.navigator.getGamepads?.() ?? empty
+    if (events && !list.some(g => g?.connected)) poll = false
+    return list
+  }
+}
 function controls() {
   return {
     held: new Map<string, Button>(),
@@ -42,6 +57,7 @@ function controls() {
   }
 }
 export function createInput(target: Window): InputSource & { versus: boolean } {
+  const connected = gamepads(target)
   let players = [controls(), controls()],
     device: InputSource['device'] = 'keyboard',
     lastRead = -Infinity,
@@ -100,7 +116,7 @@ export function createInput(target: Window): InputSource & { versus: boolean } {
     }
   }
   function pad(side: Side) {
-    const list = target.navigator.getGamepads?.()
+    const list = connected()
     if (list)
       for (let j = 0; j < list.length; j++)
         if (list[j]?.connected !== false && list[j] && side-- === 0) return list[j]
@@ -133,7 +149,7 @@ export function createInput(target: Window): InputSource & { versus: boolean } {
             use(side, 'gamepad')
             active = g
           }
-          change(side, codes[j], keys[j], down)
+          change(side, codes[j], keys[j], down, lastRead)
         }
         // pad switched off: the on-screen buttons come back
         if (!g && via[side] === 'gamepad') use(side, 'keyboard')
