@@ -25,7 +25,7 @@ export class PhonePace {
   private change = 0
   private ceiling: number
 
-  constructor(lite: Lite, previouslyLimited = false) {
+  constructor(private lite: Lite, previouslyLimited = false, private auto = true) {
     this.limited = lite === 2 || previouslyLimited
     this.ceiling = lite === 2 ? 1 : lite === 1 ? 2 : 6
   }
@@ -49,21 +49,24 @@ export class PhonePace {
     const hz = this.refreshes / this.seconds, misses = this.misses
     this.refreshes = this.seconds = this.misses = 0
     if (!cost.fps || !Number.isFinite(hz)) return
-    const slow = hz < 57 && misses >= 3
-    // One rough second can be a notification. Two in a row, or a heavy
-    // drop, mean this phone cannot hold the full rate.
-    this.uneven = slow ? this.uneven + 1 : 0
-    if (!this.limited && slow && (this.uneven > 1 || hz < 40)) {
+    // Ignore isolated stalls. At 50-56 Hz keep presenting every refresh.
+    const slow = hz < (this.lite === 1 ? 48 : 57) && misses >= 3
+    const fill = slow && fillLimited(cost)
+    const trial = this.lite === 1 && this.auto && fill && rung > 0 && !this.limited
+    this.uneven = slow && (fighting || this.lite !== 1) ? this.uneven + 1 : 0
+    // Give a cut time to apply the cheaper step. Don't wait a whole round
+    // on an overloaded device when there's no cut in sight.
+    const lock = this.lite === 1 ? this.uneven >= (trial ? 6 : 3) : slow && (this.uneven > 1 || hz < 40)
+    if (!this.limited && lock) {
       this.limited = true
       this.phase = this.healthy = 0
       this.failures++
       this.change = 0
     }
     // A few isolated long frames must not force a resize during a round.
-    const fill = slow && fillLimited(cost)
     const severe = cost.fps < 26 && fill
     this.overloaded = severe ? this.overloaded + 1 : 0
-    if (this.limited && fill && cost.fps < 29 && rung > 0) this.change = -1
+    if ((trial && this.uneven >= 2) || (this.limited && fill && cost.fps < 29 && rung > 0)) this.change = -1
     else if (this.change < 0 && fighting) this.change = 0
     const headroom = fighting && hz >= 59 && misses <= 1 && cost.jsMs < 10 && cost.drawMs < 6
     if (fighting || slow) this.healthy = headroom ? this.healthy + 1 : 0
@@ -81,7 +84,7 @@ export class PhonePace {
     if (!this.change || !cut && this.overloaded < 2) return rung
     const next = Math.max(0, rung + this.change)
     if (next < rung) this.ceiling = Math.min(this.ceiling, next)
-    this.change = this.healthy = this.overloaded = 0
+    this.change = this.healthy = this.overloaded = this.uneven = 0
     return next
   }
 }

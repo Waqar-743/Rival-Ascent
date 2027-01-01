@@ -257,7 +257,8 @@ export function createStage(canvas: HTMLCanvasElement, initial: Parameters<Stage
   // Remember a failed 60 Hz attempt across launches, without synchronous
   // storage writes in combat. The weakest tier starts at 30 regardless.
   let savedLock = false
-  const lockKey = key() + ':lock30'
+  // Old locks included phones running at 50-56 Hz. Give them a fresh trial.
+  const lockKey = key() + ':lock30-v2'
   if (hardware === 1 && forced === undefined) {
     try { savedLock = localStorage.getItem(lockKey) === '1' } catch { /* storage blocked */ }
   }
@@ -322,7 +323,7 @@ export function createStage(canvas: HTMLCanvasElement, initial: Parameters<Stage
       rung = q === 'low' ? 1 : q === 'high' ? 5 : auto ? settled() : 4
       stage.quality = steps[rung][0]
       pace = new Pace()
-      stage.pacing = phone || forced !== undefined ? new PhonePace(hardware, savedLock) : undefined
+      stage.pacing = phone || forced !== undefined ? new PhonePace(hardware, savedLock, auto) : undefined
       resize()
     },
     async warm() {

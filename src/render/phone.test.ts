@@ -23,18 +23,51 @@ test('30 pictures per second on 60, 90 and 120 Hz displays, including timestamp 
   }
 })
 
-function second(pace: PhonePace, hz: number, jsMs = 5, drawMs = 2) {
+function second(pace: PhonePace, hz: number, jsMs = 5, drawMs = 2, rung = 1, fighting = true) {
   let fps = 0
   for (let i = 0; i < hz; i++) if (pace.draw(1 / hz)) fps++
-  pace.observe({ fps, jsMs, drawMs }, 1)
+  pace.observe({ fps, jsMs, drawMs }, rung, fighting)
   return fps
 }
 
-test('45 fps locks, requires sustained headroom and a cut, and stops retrying a failed rate', () => {
+test('lite 1 stays unlocked near 50 Hz and ignores slow menus and brief dips', () => {
   const pace = new PhonePace(1)
-  second(pace, 45)
+  for (let i = 0; i < 8; i++) second(pace, 32, 5, 2, 1, false)
+  for (const hz of [50, 51, 52, 55, 56, 45, 44, 50, 49, 50]) {
+    assert.equal(second(pace, hz), hz)
+    assert.ok(!pace.limited)
+  }
+  assert.equal(pace.next(1, true), 1)
+})
+
+test('lite 1 tries fewer pixels at a cut before locking, and measures the new step afresh', () => {
+  const pace = new PhonePace(1)
+  for (let i = 0; i < 4; i++) {
+    second(pace, 44)
+    assert.equal(pace.next(1, false), 1)
+    assert.ok(!pace.limited)
+  }
+  assert.equal(pace.next(1, true), 0)
+  for (let i = 0; i < 2; i++) second(pace, 45, 5, 2, 0)
   assert.ok(!pace.limited)
-  second(pace, 45)
+  second(pace, 45, 5, 2, 0)
+  assert.ok(pace.limited)
+})
+
+test('lite 1 bounds the wait for a cut and skips the trial for fixed quality', () => {
+  for (const auto of [true, false]) {
+    const pace = new PhonePace(1, false, auto)
+    for (let i = 0; i < (auto ? 6 : 3); i++) second(pace, 42)
+    assert.ok(pace.limited)
+  }
+})
+
+test('CPU overload locks, requires sustained headroom and a cut, and stops retrying a failed rate', () => {
+  const pace = new PhonePace(1)
+  second(pace, 45, 20)
+  second(pace, 45, 20)
+  assert.ok(!pace.limited)
+  second(pace, 45, 20)
   assert.ok(pace.limited)
   assert.equal(second(pace, 45), 30)
   for (let i = 0; i < 29; i++) {
@@ -47,8 +80,7 @@ test('45 fps locks, requires sustained headroom and a cut, and stops retrying a 
   assert.ok(pace.limited)
   pace.next(1, true)
   assert.ok(!pace.limited)
-  second(pace, 50)
-  second(pace, 50)
+  for (let i = 0; i < 3; i++) second(pace, 45, 20)
   for (let i = 0; i < 90; i++) { second(pace, 60); pace.next(1, true) }
   assert.ok(pace.limited)
 })
