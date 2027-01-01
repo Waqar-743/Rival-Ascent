@@ -459,13 +459,15 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small
         } else {
           arm.end(v)
           const pump = ninja ? .38 : agent ? .66 : 1
-          const sweep = (ninja ? -.47 : big ? .31 : .22) - pump * reach * .83
+          // Keep the forward hand close enough to retain a bent elbow.
+          // The rear hand still clears the hip on the return stroke.
+          const sweep = (ninja ? -.47 : big ? .27 : .18) - pump * reach * (reach < 0 ? .54 : .76)
           arm.goal.set(
             mix(v.x + (pollen ? .09 * shift : .034 * side), ax + s * (.075 * reach - (big || brass ? 0 : .036)), .88 * sprint),
             mix(v.y - .17 * reach + .026 * s * shift, ninja ? 1.04 + .12 * s : ay + .115, sprint),
             mix(v.z, sweep, sprint) - (boxer ? .31 : ninja ? .19 : .49) * reach * (1 - sprint),
           )
-          arm.pole.set(s * (.54 - .32 * sprint), -1 + sprint * .25, -.48 - sprint)
+          arm.pole.set(s * (.54 - .32 * sprint), -1, -.48 - .62 * sprint)
           arm.pole.z += .72 * lead
           arm.solve(weight, 0, 0, 0, 0, age >= stanceBlend && weight > .999999)
         }
