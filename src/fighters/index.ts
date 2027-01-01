@@ -26,6 +26,7 @@ import veil from './models/veil.glb?url'
 import flare from './models/flare.glb?url'
 import slate from './models/slate.glb?url'
 const urls = { dusk, pollen, brass, rime, ember, nova, tide, basalt, kite, veil, flare, slate }
+const faces = import.meta.glob('./models/*-lite.bin', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
 const tau = 2 * Math.PI,
   { sin, cos, abs } = Math
 const sockets: Record<Socket, string> = {
@@ -67,15 +68,25 @@ function bodyLoader(small: boolean, lite = false) {
 }
 const fullLoader = bodyLoader(false), smallLoader = bodyLoader(true), liteLoader = bodyLoader(true, true)
 export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small?: boolean; lite?: number }): Promise<FighterView> {
-  const [bytes] = await Promise.all([loadBytes(urls[id]), loadMotions()])
-  const start = performance.now()
   const lite = opts?.lite ?? 0
+  const [bytes, indices] = await Promise.all([
+    loadBytes(urls[id]), lite ? loadBytes(faces['./models/' + id + '-lite.bin']) : null, loadMotions(),
+  ])
+  const start = performance.now()
   const { scene, animations } = await (lite ? liteLoader : opts?.small ? smallLoader : fullLoader).parseAsync(bytes.buffer, '')
   measured('parse:' + id, start)
   const root = new T.Group()
   root.name = id
   root.add(scene)
   const mesh = scene.children.find((o) => o instanceof T.SkinnedMesh) as T.SkinnedMesh
+  if (indices) {
+    // Only the submitted triangles change. Contact probes still read every
+    // original vertex in the same order on both phones.
+    const count = new DataView(indices.buffer, indices.byteOffset).getUint32(0, true)
+    const index = new Uint16Array(count)
+    MeshoptDecoder.decodeIndexBuffer(new Uint8Array(index.buffer), count, 2, indices.subarray(4))
+    mesh.geometry.setIndex(new T.BufferAttribute(index, 1))
+  }
   // measurements written by the rigging step (colab/fighters/rig.mjs)
   const body = scene.userData as { hinge: Record<string, number[]>; sole: number; k: number; lift: number; origin: number[]; palm: number; hand: number; strips?: StripData[] }
   unfold(mesh, body.origin)
@@ -366,7 +377,8 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small
     for (let i = 0; i < 2; i++) {
       const { s, arm } = sides[i]
       if (!guard && weight > 0) {
-        const reach = -s * (twist + .23 * shift) * (.26 + .18 * sprint)
+        const reach = -s * (steps.wrist + .23 * shift) * (.26 + .18 * sprint)
+        const lead = s * (steps.elbow - steps.wrist)
         const ax = (big ? .53 : wave ? .28 : boxer ? .32 : .258) * s
         const ay = (big ? .95 : .855) + .16 * abs(reach) + sprint * (.158 - .42 * reach)
         if (walkout) {
@@ -430,7 +442,6 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small
           arm.goal.set(x, y, z)
           arm.pole.set(s * (crane ? 1 : 0.43), -0.48, -1)
           arm.solve()
-          arm.hold(rest, 0, 1)
         } else {
           arm.end(v)
           const pump = ninja ? .38 : agent ? .66 : 1
@@ -441,8 +452,10 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small
             mix(v.z, sweep, sprint) - (boxer ? .31 : ninja ? .19 : .49) * reach * (1 - sprint),
           )
           arm.pole.set(s * (.54 - .32 * sprint), -1 + sprint * .25, -.48 - sprint)
+          arm.pole.z += .72 * lead
           arm.solve(weight)
         }
+        arm.hold(rest, lead * .34, weight)
       }
     }
   }
