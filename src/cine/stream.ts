@@ -41,20 +41,29 @@ sheet.anisotropy = 2
 sheet.minFilter = T.LinearMipmapLinearFilter
 const impact = new T.Texture()
 impact.flipY = false
-export const sheetReady = (async () => {
-  sheet.image = await bitmap(new Blob([await loadBytes(url)], { type: 'image/avif' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
-  sheet.needsUpdate = true
+const impactReady = (async () => {
   impact.image = await createImageBitmap(new Blob([await loadBytes(impactUrl)], { type: 'image/png' }), { colorSpaceConversion: 'none' })
   impact.needsUpdate = true
-  return sheet.image as ImageBitmap
 })()
-let reduced: Promise<ImageBitmap> | undefined
-export function effectsSheet(lite: number) {
-  if (!lite) return sheetReady
-  return reduced ??= sheetReady.then(image => createImageBitmap(image, {
-    resizeWidth: image.width / 2, resizeHeight: image.height / 2, resizeQuality: 'high',
+
+// Decode to the size in use. A phone no longer has to keep a full 2048 x
+// 1920 bitmap alive just to crop two cells or in case High is chosen later.
+async function decodeSheet(scale: number) {
+  const image = await bitmap(new Blob([await loadBytes(url)], { type: 'image/avif' }), {
     premultiplyAlpha: 'none', colorSpaceConversion: 'none',
-  }))
+    ...(scale === 1 ? {} : { resizeWidth: table.width * scale, resizeHeight: table.height * scale, resizeQuality: 'high' }),
+  })
+  const crop = (name: Cell) => {
+    const [x, y, w, h] = cells[name]
+    return createImageBitmap(image, x * scale, y * scale, w * scale, h * scale)
+  }
+  const [rock, ice] = await Promise.all([crop('rock'), crop('ice'), impactReady])
+  return { image, rock, ice }
+}
+const sheets: Partial<Record<number, ReturnType<typeof decodeSheet>>> = {}
+export function effectsSheet(lite: number) {
+  const scale = lite ? .5 : 1
+  return sheets[scale] ??= decodeSheet(scale)
 }
 /** Texture coordinates of a cell, for meshes. */
 export const area = (name: Cell) => {

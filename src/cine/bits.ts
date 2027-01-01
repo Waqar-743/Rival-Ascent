@@ -2,7 +2,7 @@ import * as T from 'three'
 import type { Stage, Vec3 } from '../contract'
 import { film } from '../arena/film'
 import { debris } from '../arena/lamp'
-import { area, sheet, sheetReady, type Cell } from './stream'
+import { area, sheet, type Cell } from './stream'
 
 /** A broken stone: a ball cut by a few flat blows. */
 function stone() {
@@ -89,14 +89,13 @@ export function createBits(stage: Stage) {
   const clock = { value: 0 },
     stoneMap = new T.Texture(),
     iceMap = new T.Texture()
-  const ready = sheetReady.then(async (img) => {
-    for (const [map, name] of [[stoneMap, 'rock'], [iceMap, 'ice']] as const) {
-      const a = area(name)
-      map.image = await createImageBitmap(img, Math.round(a.x * img.width) - 1, Math.round(a.y * img.height) - 1, 256, 256)
-      map.wrapS = map.wrapT = T.RepeatWrapping
-      map.needsUpdate = true
-    }
-  })
+  function bind(map: T.Texture, image: ImageBitmap) {
+    if (map.image === image) return
+    map.dispose()
+    map.image = image
+    map.wrapS = map.wrapT = T.RepeatWrapping
+    map.needsUpdate = true
+  }
   let simple = false
   const finish = (m: T.MeshStandardMaterial, paint: string, more = '') => {
     m.onBeforeCompile = (s) => {
@@ -179,8 +178,9 @@ export function createBits(stage: Stage) {
     mesh.count = i + 1
   }
   return {
-    ready,
-    prepare(lite: number) {
+    prepare(lite: number, rock: ImageBitmap, ice: ImageBitmap) {
+      bind(stoneMap, rock)
+      bind(iceMap, ice)
       if (simple === !!lite) return
       simple = !!lite
       for (const k in kinds) {

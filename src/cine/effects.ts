@@ -74,11 +74,11 @@ export function effects(stage: Stage) {
   // Wait for both cropped textures before the loader's hidden draw.
   // Activate only when this arena wins the asynchronous preview race.
   stage.scene.userData.prepareEffects = async (tier: number) => {
-    const [image] = await Promise.all([effectsSheet(tier), bits.ready])
+    const { image, rock, ice } = await effectsSheet(tier)
     return () => {
       lite = tier
       air.prepare(image, tier)
-      bits.prepare(tier)
+      bits.prepare(tier, rock, ice)
     }
   }
   const p = vec(),
