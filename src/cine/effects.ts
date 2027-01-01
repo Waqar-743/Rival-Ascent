@@ -235,7 +235,7 @@ export function effects(stage: Stage) {
     p.set(o.x, o.y, o.z).addScaledVector(lens, 0.02)
     const low = lite || stage.quality === 'low'
     if (!quiet) {
-      const s = spawn('flash', p, big ? (guard ? 1.1 : star ? 1.35 : 1.5) : jab ? 0.55 : guard ? 0.6 : 0.85, big ? 0.2 : 0.11, hue, big ? (guard ? 2 : 1.25) : 1.35)
+      const s = spawn('flash', p, big ? (guard ? 1.1 : star ? 1.14 : 1.25) : jab ? 0.64 : guard ? 0.6 : 0.85, big ? 0.17 : 0.105, hue, big ? (guard ? 2 : 1.25) : 1.35)
       s.bolt = big && !guard
       s.turn *= 0.2
       shine(p, hue, big ? 17 : 6)
@@ -261,15 +261,15 @@ export function effects(stage: Stage) {
       return
     }
     if (!quiet) {
-      spawn('ring', p, star ? 1.55 : 2.3, star ? 0.28 : 0.36, hue, star ? 0.85 : 1.1)
-      spawn('halo', o, star ? 2 : 2.7, star ? 0.4 : 0.5, hue, star ? 0.65 : 0.9).p.y = 0.03
+      spawn('ring', p, star ? 1.48 : 1.92, star ? 0.23 : 0.31, hue, star ? 0.85 : 1.1)
+      spawn('halo', o, star ? 1.8 : 2.25, star ? 0.36 : 0.45, hue, star ? 0.65 : 0.9).p.y = 0.03
     }
     sparks(p, low ? 10 : star ? 34 : 24, hue, 6, 1.9, 0.02, 0.5)
     if (star || !id) return
     switch (id) {
       case 'ember':
         for (let i = 0; i < particles(3); i++) {
-          const s = shade(fling(spawn('blast', i ? o : p, i ? 0.84 + 0.32 * random() : 1.22, i ? 0.95 : 0.8, 'fire', 2.3), i ? 1 : 0.1, 0.35), 0.09, 0.082, 0.078, 0.94)
+          const s = shade(fling(spawn('blast', i ? o : p, i ? 0.68 + 0.24 * random() : 1.02, i ? 0.78 : 0.68, 'fire', 1.9), i ? 1 : 0.1, 0.35), 0.09, 0.082, 0.078, 0.94)
           s.grow = 0.35
         }
         for (let i = 0; i < particles(34); i++) fling(spawn('mote', o, 0.018 + 0.02 * random(), 0.9 + 0.8 * random(), 'fire', 2.4), 2.6, 1.5)
@@ -277,7 +277,7 @@ export function effects(stage: Stage) {
       case 'tide':
         for (let i = 0; i < 5; i++) {
           const t = (i * tau) / 5,
-            s = shade(spawn('splash', o, 1.15 + 0.7 * random(), 0.62 + 0.2 * random(), 'white', 0.3), 0.42, 0.58, 0.63, 0.8)
+            s = shade(spawn('splash', o, 1.02 + 0.54 * random(), 0.62 + 0.2 * random(), 'white', 0.3), 0.42, 0.58, 0.63, 0.8)
           s.p.set(o.x + cos(t) * 0.24, i % 2 ? 0 : o.y - 0.5, o.z + sin(t) * 0.24)
         }
         for (let i = 0; i < particles(54); i++) shade(fling(spawn('drop', o, 0.012 + 0.03 * random() ** 2, 0.9, 'white', 1), 4.4, 2), 0.5, 0.74, 0.82, 0.9)
@@ -1241,21 +1241,21 @@ export function effects(stage: Stage) {
         for (let j = 0; j < (lite ? 4 : 7); j++) {
           const t = clock * 9 + (j * tau) / (lite ? 4 : 7),
             r = 0.1 * big,
-            l = (0.75 + 0.45 * dice(floor(clock * 12) + j)) * big
+            l = (0.52 + 0.28 * dice(floor(clock * 12) + j)) * big
           root.set(center.x + fz * cos(t) * r + fx * 0.1, center.y + sin(t) * r, center.z - fx * cos(t) * r + fz * 0.1)
           tip.set(root.x - fx * l + fz * cos(t) * 0.2, root.y + sin(t) * 0.16 + 0.24 * l, root.z - fz * l - fx * cos(t) * 0.2)
           ink(0.95 * k, 0.5, 2.1, 'fire')
           body(0.04, 0.03, 0.02)
           cell('flame', clock * 26 + j * 4.7, true)
-          beam(root, tip, 0.5 * big)
+          beam(root, tip, 0.42 * big)
         }
         ink(k, 0.3, 2.4, 'fire')
         body(0.08, 0.06, 0.05)
         cell('blast', 1.4 + 0.5 * sin(clock * 21))
-        sprite(center, 0.95 * big, undefined, clock * 7)
+        sprite(center, 0.8 * big, undefined, clock * 7)
         cell('dot')
         ink(0.75 * k, 1, 1.4, 'fire')
-        sprite(center, 1.7 * big)
+        sprite(center, 1.28 * big)
         if (random() < dt * 90) fling(spawn('mote', center, 0.014 + 0.018 * random(), 0.8, 'fire', 2.4), 1.4, 0.6)
         if (random() < dt * (lite ? 12 : 46)) shade(fling(spawn('smoke', center, 0.24, 0.9), 0.3, 0.5), 0.08, 0.072, 0.066, 0.42).grow = 2.2
         break
@@ -1386,7 +1386,7 @@ export function effects(stage: Stage) {
         ink(s.a, 0, s.heat, s.hue)
         body(s.r, s.g, s.b)
         sprite(o, w, w, (s.angle > PI ? 0.4 : -0.3) + s.turn * 0.4)
-        shine(o, s.hue, 26 * max(0, 1 - u * 2.4))
+        shine(o, s.hue, 20 * max(0, 1 - u * 2.4))
         break
       }
       case 'splash':
