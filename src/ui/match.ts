@@ -122,6 +122,7 @@ export function makeHud(el: HTMLElement, host: UIHost, pause: () => void, local?
       st = -1,
       w = -1,
       ch = -1,
+      chargeText = '',
       star = false,
       falling = false
     return {
@@ -166,8 +167,10 @@ export function makeHud(el: HTMLElement, host: UIHost, pause: () => void, local?
             mark.style.transform = 'translateX(' + ch * 100 + '%)'
             const green = ch >= STAR_MIN && ch <= STAR_MAX
             const msg = green ? 'Release!' : ch > STAR_MAX ? 'Late' : 'Charge'
-            if (label.textContent !== msg) label.textContent = msg
-            if (meter.classList.contains('green') !== green) meter.classList.toggle('green', green)
+            if (chargeText !== msg) {
+              if ((chargeText === 'Release!') !== green) meter.classList.toggle('green', green)
+              label.textContent = chargeText = msg
+            }
             if (!lite) kick?.style.setProperty('--power', ch * 100 + '%')
           }
         }
