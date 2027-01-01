@@ -64,9 +64,12 @@ export function dress(id: FighterId, mesh: T.SkinnedMesh, variant: number, lite 
       // The swing lamp still colours the body on impact.
       if (lite) shader.fragmentShader = shader.fragmentShader
         .replace('#include <lights_fragment_begin>', `
-          vec3 light=vec3(.62+.23*normal.y);
+          vec3 light=vec3(.43,.46,.51)+.19*normal.y;
+          // A broad warm reflector follows the camera. Keep the skylight
+          // cool on the far cheek and the underside of raised arms.
+          light+=vec3(.43,.36,.29)*max(0.,dot(normal,vec3(-.42,.54,.73)));
           #if NUM_DIR_LIGHTS > 0
-            light+=directionalLights[0].color*(.255*max(0.,dot(normal,directionalLights[0].direction)));
+            light+=directionalLights[0].color*(.28*max(0.,dot(normal,directionalLights[0].direction)));
           #endif
           #if NUM_POINT_LIGHTS > 0
             vec3 delta=pointLights[0].position+vViewPosition;
@@ -76,11 +79,14 @@ export function dress(id: FighterId, mesh: T.SkinnedMesh, variant: number, lite 
           reflectedLight.directDiffuse=diffuseColor.rgb*light;`)
         .replace('#include <lights_fragment_maps>', '')
         .replace('#include <lights_fragment_end>', '')
+      // Keep fine fabric detail while limiting mirror-like highlights.
+      else shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_fragment>',
+        T.ShaderChunk.lights_physical_fragment.replace('max( roughnessFactor, 0.045 )', 'max( roughnessFactor, 0.38 )'))
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nuniform float flash,veil,clock;uniform vec3 tint;\n' + film)
         .replace('#include <clipping_planes_fragment>', thin ? 'if(fract(dot(gl_FragCoord.xy,vec2(.754877,.56984)))<veil)discard;' : '')
         // even black cloth gives back a little light
-        .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb+=.013*(1.-diffuseColor.rgb);\n' + recolour)
+        .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb+=.01*(1.-diffuseColor.rgb);\n' + recolour)
         .replace('#include <emissivemap_fragment>', glow[id] ?? '')
         .replace(
           '#include <opaque_fragment>',
@@ -88,13 +94,17 @@ export function dress(id: FighterId, mesh: T.SkinnedMesh, variant: number, lite 
 float edge=1.-abs(dot(normal,normalize(vViewPosition)));
 // fine fibres and skin hair catch the sky along the outline
 #ifdef USE_ENVMAP
-outgoingLight+=getIBLIrradiance(normal)*(.05+.1*diffuseColor.rgb)*edge*edge*edge;
+outgoingLight+=getIBLIrradiance(normal)*(.068+.12*diffuseColor.rgb)*edge*edge*edge;
 #endif
-${lite ? 'outgoingLight+=(.15+.18*diffuseColor.rgb)*edge*edge;' : ''}
+${lite ? 'outgoingLight+=(vec3(.23,.29,.36)+.24*diffuseColor.rgb)*edge*edge*edge*(.78+.36*normal.y);' : ''}
 outgoingLight=outgoingLight*(1.+flash)+smoothstep(.4,1.,edge)*tint*flash*.55;
 #include <opaque_fragment>`,
         )
-        .replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb=film(gl_FragColor.rgb);')
+        .replace('#include <tonemapping_fragment>', lite ? `
+          // Smooth highlight roll-off with no per-channel powers or exponentials.
+          vec3 x=max(gl_FragColor.rgb,0.), over=max(x-.52,0.);
+          gl_FragColor.rgb=min(x,.52)+over/(1.+over*2.0833);
+        ` : 'gl_FragColor.rgb=film(gl_FragColor.rgb);')
     }
     material.customProgramCacheKey = () => key + thin
     return material

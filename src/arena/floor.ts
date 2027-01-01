@@ -25,7 +25,7 @@ export function floor(macro: T.Texture, detail: T.Texture | null, info: Light, t
           '#include <begin_vertex>\np=vec2(position.x,-position.y);')
         s.fragmentShader = 'varying vec2 p;uniform sampler2D macro;uniform vec3 lampAt,lampGlow,shade;\n' +
           s.fragmentShader.replace(/gl_FragColor\s*=\s*vec4\(\s*color[^;]*;/, `
-          vec3 c=texture2D(macro,vec2(.5+p.x/24.,.5-p.y/24.)).rgb;
+          vec3 c=texture2D(macro,vec2(.5+p.x/24.,.5-p.y/24.),-.42).rgb;
           // Pool the light inside the ring and let the edges fall away.
           c*=1.075-.32*smoothstep(3.,74.,dot(p,p));
           #if NUM_DIR_LIGHT_SHADOWS > 0 && defined(SHADOWMAP_TYPE_PCF)
@@ -34,7 +34,7 @@ export function floor(macro: T.Texture, detail: T.Texture | null, info: Light, t
               c*=mix(shade,vec3(1.),texture(directionalShadowMap[0],uvw));
           #endif
           vec2 d=p-lampAt.xz;
-          c+=c*lampGlow*(.25/(dot(d,d)+lampAt.y*lampAt.y+.25));
+          c+=c*lampGlow*(.16/(dot(d,d)+lampAt.y*lampAt.y+.25));
           gl_FragColor=vec4(c,${rim ? `1.-smoothstep(${inner.toFixed(2)},${outer.toFixed(2)},length(p))` : '1.'});`)
       }
       material.customProgramCacheKey = () => 'baked/' + (rim ? inner + '/' + outer : 'centre')
@@ -84,7 +84,7 @@ export function floor(macro: T.Texture, detail: T.Texture | null, info: Light, t
   vec2 p=spot.xz;float r=length(p);
   vec3 c=texture2D(macro,vec2(.5+p.x/24.,.5-p.y/24.)).rgb;
   vec3 k=texture2D(relief,vec2(p.x,-p.y)/${info.tile.toFixed(3)}).rgb*3.;
-  c*=mix(vec3(1.),k,${(info.mix ?? 1).toFixed(3)}${info.ringw ? `*smoothstep(${(info.ringw * 0.8).toFixed(3)},${(info.ringw * 1.25).toFixed(3)},abs(r-6.))` : ''});
+  c*=mix(vec3(1.),k,${((info.mix ?? 1) * .85).toFixed(3)}${info.ringw ? `*smoothstep(${(info.ringw * 0.8).toFixed(3)},${(info.ringw * 1.25).toFixed(3)},abs(r-6.))` : ''});
   // live shadows are only looked up where a fighter can throw one
   float near=9.;
   for(int i=0;i<2;i++){vec2 d=p-feet[i].xz;float q=dot(d,d);if(q<1.6)c*=1.-.55*exp(-q*4.6)/(1.+abs(feet[i].y)*3.);

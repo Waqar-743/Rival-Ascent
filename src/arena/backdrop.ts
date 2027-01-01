@@ -96,6 +96,9 @@ export function backdrop(sky: T.Texture, p: Pack, uniforms: Record<string, T.IUn
   g.setAttribute('uv', new T.BufferAttribute(uv, 2))
   g.setIndex(index)
   const line = extra ? skyline(p) : null
+  // Distance haze takes its colour from the photographed horizon. Bake
+  // the scale into constants so no extra texture is needed.
+  const haze = p.info.horizon.map(v => Math.min(.024, v * .058).toFixed(4)).join(',')
   const mesh = new T.Mesh(
     g,
     new T.ShaderMaterial({
@@ -108,7 +111,7 @@ varying vec2 s;
 void main(){
   vec3 c=texture2D(map,s).rgb;
   ${extra ? `float ridge=texture2D(line,vec2(s.x,.5)).r,sky=smoothstep(ridge+.001,ridge+.016,s.y);${extra}` : ''}
-  gl_FragColor=vec4(c,1.);
+  gl_FragColor=vec4(c*.82+vec3(${haze}),1.);
   #include <colorspace_fragment>
 }`,
     }),
