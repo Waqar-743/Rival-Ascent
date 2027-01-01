@@ -190,7 +190,9 @@ export function createInput(target: Window): InputSource & { versus: boolean } {
       },
     },
     rumble(strength, seconds) {
-      const duration = seconds * 1000
+      // Phone vibration has no amplitude control. A short, distinct tap
+      // leaves space between combo hits and the full pulse of a finisher.
+      const duration = Math.round(seconds * 1000 * (.24 + .76 * strength))
       if (device === 'touch') target.navigator.vibrate?.(duration)
       if (device === 'gamepad')
         active?.vibrationActuator

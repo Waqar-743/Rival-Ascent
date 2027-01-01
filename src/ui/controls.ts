@@ -117,7 +117,10 @@ function createPanel(el: HTMLElement, host: UIHost, touch: boolean, side: Side, 
       if (id < 0) return
       const old = id; id = -1
       if (node.hasPointerCapture(old)) node.releasePointerCapture(old)
-      if (action) api.button(action, false, code, time, side)
+      if (action) {
+        api.button(action, false, code, time, side)
+        if (touch) node.classList.remove('pressed')
+      }
       else if (!cancel && latch && (x || y)) lock(true)
       else { running = false; tx = ty = 0; stopMoving() }
     }
@@ -125,7 +128,11 @@ function createPanel(el: HTMLElement, host: UIHost, touch: boolean, side: Side, 
       e.preventDefault()
       if (id !== -1 || !visible || (e.button !== 0 && (action || e.button !== 2))) return
       node.setPointerCapture(id = e.pointerId)
-      if (action) { api.button(action, true, code, e.timeStamp, side); return }
+      if (action) {
+        api.button(action, true, code, e.timeStamp, side)
+        if (touch) node.classList.add('pressed')
+        return
+      }
       lock(false)
       latch = !touch && (keeping || e.button === 2)
       if (stick) {
@@ -187,7 +194,10 @@ function createPanel(el: HTMLElement, host: UIHost, touch: boolean, side: Side, 
       if (px !== a || py !== b) {
         px = a; py = b
         if (knob) knob.style.transform = `translate(${a * 60}%,${-b * 60}%)`
+        else if (touch) entries[0].paint(a, b)
       }
+      // Touch buttons repaint on pointer events. Only a keyboard needs polling.
+      if (touch) return
       for (let i = 0; i < entries.length; i++) entries[i].paint(a, b)
     },
   }

@@ -54,7 +54,7 @@ export function mixer(offline?: OfflineAudioContext, tier = () => 0) {
   const volumes = { master: 1, music: 1, sfx: 1, voice: 1 }
   const lastTake = new Map<string, string>()
   const actors: (Sound | undefined)[] = []
-  function grunt(who: FighterState, role: 0 | 1 | 2 | 3, level: number) {
+  function grunt(who: FighterState, role: 0 | 1 | 2 | 3, level: number, delay = 0) {
     const choices = takes[who.id][role]
     const previous = lastTake.get(who.id)
     let i = Math.floor(Math.random() * choices.length)
@@ -64,7 +64,7 @@ export function mixer(offline?: OfflineAudioContext, tier = () => 0) {
     lastTake.set(who.id, key)
     const old = actors[who.side]
     if (old && active.has(old)) stop(old, 0.035)
-    actors[who.side] = play('voice', key, level, panFor(who.pos), 1, false, false)
+    actors[who.side] = play('voice', key, level, panFor(who.pos), 1, false, false, 0, delay)
   }
   const targets = new WeakMap<AudioParam, number>()
   function smooth(p: AudioParam, v: number, time = 0.025) {
@@ -152,7 +152,7 @@ export function mixer(offline?: OfflineAudioContext, tier = () => 0) {
     sound.gain.gain.setTargetAtTime(0, ctx.currentTime, fade / 4)
     sound.src.stop(ctx.currentTime + fade)
   }
-  function play(bank: Bank, key: string, vol: number, pan = 0, rate = 1, loop = false, spatial = true, fade = 0) {
+  function play(bank: Bank, key: string, vol: number, pan = 0, rate = 1, loop = false, spatial = true, fade = 0, delay = 0) {
     const b = buffers[bank],
       clip = (banks[bank] as Record<string, number[]>)[key]
     if (!b || !clip) return
@@ -199,7 +199,7 @@ export function mixer(offline?: OfflineAudioContext, tier = () => 0) {
       src.loopStart = at
       src.loopEnd = at + len
       src.start(0, at)
-    } else src.start(0, at, len)
+    } else src.start(delay ? ctx.currentTime + delay : 0, at, len)
     return sound
   }
   const slowPitch = () => -1050 * (1 - clamp(scale))
@@ -420,10 +420,12 @@ export function mixer(offline?: OfflineAudioContext, tier = () => 0) {
           const heavy = e.damage >= 15
           effect(
             e.star ? 'star' : e.kind === 'throw' ? 'slam' : e.slot === 'kick' ? 'kick' : heavy ? 'heavy' : 'jab',
-            e.star ? 1 : 0.78,
+            e.star ? 1 : heavy ? .88 : .78,
             p,
           )
-          if (!e.final && (heavy || Math.random() < 0.26)) grunt(m.fighters[e.target], e.damage >= 23 || e.star ? 2 : 1, 0.48)
+          // Leave the first transient clear. Schedule the reaction on the
+          // audio clock so it doesn't wait for the next display frame.
+          if (!e.final && (heavy || Math.random() < 0.26)) grunt(m.fighters[e.target], e.damage >= 23 || e.star ? 2 : 1, .48, .032)
           swell = clamp(swell + 0.13 + e.combo * 0.075 + e.damage * 0.009)
           if (!e.final) {
             if (ctx.currentTime >= nextGasp && (heavy || e.combo >= 3)) {

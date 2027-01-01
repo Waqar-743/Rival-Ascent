@@ -903,9 +903,12 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small
       high = hitKind === 'high'
     // Let the head lead on a high hit and the pelvis lead on a sweep.
     const recoil = caught ? 1 : (0.66 + 0.6 * hitForce) * mix(0.6, 1, ease(modeTime, 0, 0.05)) * ease(u, 1, 0.34)
-    const snap = pulse(modeTime, 0, .046, .061, .19) * hitForce
+    const snap = pulse(modeTime, 0, .034, .061, .19) * hitForce
+    // Keep the contact pose. After the impulse the knees take the weight
+    // before the chest straightens, even for a short stun.
+    const settle = caught ? 0 : pulse(u, .14, .43, .56, 1) * hitForce
     const twist = (caught ? (abs(lateral) > 0.13 ? lateral : 0.4) : .47 * lateral - .62 * hitTurn) * recoil
-    hip.position.y -= recoil * (low ? 0.24 : 0.074)
+    hip.position.y -= recoil * (low ? 0.24 : 0.074) + settle * .052
     hip.position.z -= recoil * 0.095
     spine.rotateZ(twist * 0.39)
     spine.rotateX(recoil * (caught ? 0.53 : high ? -0.3 : low ? 0.26 : 0.58) * (front > 0.5 ? -1 : 1))
@@ -917,6 +920,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small
     if (pollen) spine.rotateY(-0.53 * recoil)
     if (rime) spine.rotateZ(-0.24 * recoil)
     chest.rotateY(0.62 * twist)
+    chest.rotateX(.105 * settle)
     head.rotateY((high ? 0.95 : 0.42) * twist)
     if (high) {
       head.rotateZ(-0.62 * twist)
@@ -1329,7 +1333,9 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small
       gait(dt, speed, dx, dz, false, guarding, state.sprinting)
     }
     if (attack && other && rival) target(state, other, rival)
-    const blend = attack ? (typeof attack.clip === 'string' ? 0.1 : 0.075) : mode === 'stun' ? 0.043 : stanceBlend
+    // A running attack crosses a much larger distance from the last pose.
+    const blend = attack ? (attack.move === 'dash' ? .1 : typeof attack.clip === 'string' ? .088 : .069)
+      : mode === 'stun' ? .043 : stanceBlend
     finish(dt, blend, !!lite && mode === 'free' && !attack && !other?.attack)
   }
   function pose(clip: number | string, u: number, dt: number) {
