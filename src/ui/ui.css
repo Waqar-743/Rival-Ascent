@@ -358,11 +358,17 @@
 .ra .title .by {
   font-size: clamp(12px, 2.3vh, 30px);
   letter-spacing: 0.04em;
-  text-shadow: 0 1px 4px #000a;
+  padding: .32em 1.1em;
+  background: var(--ink);
+  clip-path: var(--brush);
 }
 .ra .title button {
   padding: 0.58em 1.35em;
   font-size: clamp(16px, 3.4vh, 52px);
+  animation: enterGame .24s ease-out;
+}
+@keyframes enterGame {
+  from { opacity: 0; transform: translateY(.42em) skew(-8deg) }
 }
 .ra aside,
 .ra address,
@@ -472,8 +478,8 @@
   font-size: 1.35em;
 }
 .ra .name small {
-  font-size: 0.51em;
-  color: var(--tone);
+  font-size: max(11px, .56em);
+  color: var(--paper);
 }
 .name b {
   margin-left: auto;
@@ -563,6 +569,9 @@
   padding: 0.18em 0;
 }
 .ra .pauseBtn {
+  min-height: 44px;
+  min-width: 44px;
+  justify-content: center;
   top: calc(max(2.5%, env(safe-area-inset-top)) + 3.96em);
   padding: 0.42em 0.7em;
 }
@@ -721,8 +730,9 @@
     display: none;
   }
   .ra .match {
-    font-size: min(1.48vw, 3.2vh);
+    font-size: clamp(12px, 1.58vw, 3.5vh);
   }
+  .ra .match .avatar { width: min(17%, 13vh) }
   .ra .pauseBtn {
     font-size: 12px;
     top: 12%;

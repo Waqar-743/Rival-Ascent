@@ -202,4 +202,12 @@
 }
 @media(orientation:landscape) and (max-height:590px){
  .deck{--u:clamp(34px,5vw,48px)}
+ /* The editor and fight use identical geometry, including on first drag. */
+ .touch{--u:clamp(46px,12vh,66px)}
+ .ra .touch .stick{width:2.35em;height:2.35em}
+ .ra .touch.own .stick.placed{margin:-1.175em 0 0 -1.175em}
+ .ra .touch .act span{font-size:max(9px,.165em);letter-spacing:0}
+ .ra.lite .match .touch .act:not(.pressed){opacity:.91}
+ .ra.lite .match .touch .act.pressed{transform:scale(.94)}
+ .ra.lite .match .touch .act{transition:transform 65ms ease-out}
 }

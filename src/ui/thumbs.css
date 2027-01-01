@@ -1,7 +1,7 @@
 /* ── menus for thumbs: phones and tablets only (.finger is set on touch screens) ── */
-.finger :is(.item,.action,.row){min-height:clamp(38px,10.7vh,46px)}
+.finger :is(.item,.action,.row){min-height:clamp(44px,10.7vh,46px)}
 .finger .row{background:#38281217}
-.finger .back{min-height:clamp(38px,10.7vh,46px);min-width:6.4em;justify-content:center;background:#3828121c}
+.finger .back{min-height:clamp(44px,10.7vh,46px);min-width:6.4em;justify-content:center;background:#3828121c}
 .finger .skip{min-height:48px;min-width:104px;justify-content:center;font-size:1.15em;clip-path:var(--brush)}
 .finger .places button{min-height:44px}
 /* a move shows the button you press for it */
@@ -17,7 +17,27 @@
  .ra.finger .back{position:absolute;top:max(1.8vh,env(safe-area-inset-top));right:9%;padding:.2em .8em}
  .ra.finger .menu .logo{width:auto;height:min(26vh,120px);margin:0 auto .1em}
  .ra.finger :is(.fighter,.rival,.arena) .action{font-size:1.36em}
- .ra.finger .result :is(.item,.action){min-height:clamp(36px,9.8vh,44px)}
+ .ra.finger .result .summary{grid-template-columns:1fr 1fr;gap:.32em .85em;margin:.65em 0}
+ .ra.finger .result .summary>div{flex-direction:column;align-items:start;gap:.12em}
+ .ra.finger .result .summary b{margin:0;font-size:1.16em}
+ .ra.finger .result .summary .mine b{font-size:1em}
+ .ra.finger .settings article{align-content:safe center;gap:.22em .45em}
+ .ra.finger .settings .row{display:flex;padding:.35em .55em;text-align:start}
+ .ra.finger .settings .row b{white-space:nowrap}
+ .ra.finger .settings article>p{margin:0;font-size:.93em}
+ .ra.finger :is(.fighter,.rival) article{gap:.18em}
+ .ra.finger :is(.fighter,.rival) .faces{max-width:86vh}
+ .ra.finger :is(.fighter,.rival) .faces span{font-size:.89em;letter-spacing:.015em}
+ .ra.finger :is(.fighter,.rival) .moves{gap:.2em .8em;margin:.2em 0}
+ .ra.finger .arena article{gap:.23em}
+ .ra.finger .places span{height:8.6vh}
+ .ra.finger .places span:before{transform:translateY(calc(4.3vh - 50%))}
+ .ra.finger .pause .item:last-child{color:#992715}
+}
+@media (min-width:740px) and (max-height:400px) and (orientation:landscape){
+ .ra.finger .settings article{grid-template-columns:repeat(3,minmax(0,1fr));gap:.38em}
+ .ra.finger .settings .row{display:block;min-height:51px;padding-inline:.72em}
+ .ra.finger .settings .row b{margin-top:.2em;color:#712716}
 }
 @media (max-height:385px) and (orientation:landscape){
  .ra.finger :is(.fighter,.rival) .tactic{display:none}

@@ -14,7 +14,9 @@
 .ra .ranks .lost{color:#a8321b;font-weight:800}
 .ra .ranks .rate{background:linear-gradient(90deg,#9fbf1c var(--rate,0%),#1618201f 0) 0 100%/100% .28em no-repeat;padding-bottom:.18em}
 .ra .ranks .line:nth-child(2):not(.new){background:var(--lime)}
-.ra .ranks .new{opacity:.5}
+.ra .ranks .new{color:#514537}
+.ra .ranks .new :is(.won,.lost){color:inherit;font-weight:600}
+.ra .ranks .new .face{opacity:.78}
 .ra .board .row{align-self:flex-start}
 
 /* the best three beside the main menu */
