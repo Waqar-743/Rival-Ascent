@@ -1,4 +1,4 @@
-// From game/, node tools/qa/speed.mjs [--base=fd7c2a2] [--quick] [--rates=4,6] [--lite=1]
+// From game/, node tools/qa/speed.mjs [--base=aca53c2] [--quick] [--rates=4,6] [--lite=1]
 // Or pass --url=http://127.0.0.1:4173/ for a separately served production build.
 // Full runs on Colab only. Each line is JSON. CPU slowdown does not emulate a phone GPU.
 import { execFileSync } from 'node:child_process'
@@ -50,7 +50,7 @@ try {
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text().slice(0, 500)) })
     await cdp.send('Emulation.setCPUThrottlingRate', { rate })
     await page.addInitScript(instrument)
-    await page.goto(url + (lite && !base ? '#test&lite=' + lite : '#test'), { waitUntil: 'domcontentloaded' })
+    await page.goto(url + (lite ? '#test&lite=' + lite : '#test'), { waitUntil: 'domcontentloaded' })
     const wait = async () => {
       await page.waitForFunction(() => window.stats.done, null, { polling: 25 })
       report({ rate, ...await page.evaluate(() => window.stats.snapshot()) })
@@ -72,7 +72,7 @@ try {
       const [scene, clock] = await page.evaluate(() => [stats.scene(), stats.clock()])
       report({ rate, quality: 'auto', arena: 'shrine', ...scene })
       report({ rate, ...clock })
-      if (lite && !base && scene.lite !== Number(lite)) throw Error('Wrong phone tier')
+      if (lite && scene.lite !== Number(lite)) throw Error('Wrong phone tier')
     }
     if (!quick) {
       await fight('shrine', null, 'rematch')
@@ -208,20 +208,33 @@ function instrument() {
       for (let i = 0; i < 300 && game.match?.phase !== 'fight'; i++) game.advance(1/60)
       if (game.match?.phase !== 'fight') throw Error('Fight did not start')
       const passes = [], restore = []
+      const samples = renderer.getContext().getParameter(WebGL2RenderingContext.SAMPLES)
+      let skinnedVertices = 0, shadowVertices = 0
+      const vertices = new Map()
+      // Count distinct submitted indices. Contact probes keep access to
+      // the full vertex buffer even when a phone draws a lighter mesh.
+      stage.scene.traverseVisible(o => {
+        if (!o.isSkinnedMesh) return
+        const g = o.geometry
+        const count = g.index ? new Set(g.index.array).size : g.attributes.position.count
+        vertices.set(o, count)
+        skinnedVertices += count
+      })
       renderer.render = function (scene, camera) {
         const t = renderer.getRenderTarget(), calls = info.render.calls, tris = info.render.triangles
         render.call(this, scene, camera)
         passes.push({ pixels: t ? t.width * t.height : renderer.domElement.width * renderer.domElement.height,
-          samples: t?.samples || 0, calls: info.render.calls - calls, triangles: info.render.triangles - tris })
+          target: !!t, samples: t ? t.samples : samples, calls: info.render.calls - calls, triangles: info.render.triangles - tris })
       }
       let shadowPixels = 0, shadowTriangles = 0, shadowCalls = 0
       stage.scene.traverse(o => {
-        if (o.isDirectionalLight) shadowPixels = o.shadow.mapSize.x ** 2
+        if (o.isDirectionalLight && o.castShadow) shadowPixels = o.shadow.mapSize.x ** 2
         if (!o.castShadow || !o.isMesh) return
         const shadow = o.onBeforeShadow
         restore.push(() => { o.onBeforeShadow = shadow })
         o.onBeforeShadow = function (...args) {
           shadowCalls++
+          shadowVertices += vertices.get(o) || 0
           shadowTriangles += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3 * (o.count ?? 1)
           shadow.apply(this, args)
         }
@@ -230,7 +243,11 @@ function instrument() {
       for (const undo of restore) undo()
       renderer.render = render
       stage.render = real
-      return { lite: stage.scene.userData.lite ?? 0, passes, shadowTriangles, shadowCalls, shadowPixels, textures: info.memory.textures,
+      // One write plus one read of RGBA8 between passes. Report this
+      // separately from depth, shadows, MSAA resolves and driver compression.
+      const targetColorBytes = passes.filter(p => p.target).reduce((n, p) => n + p.pixels * 8, 0)
+      return { lite: stage.scene.userData.lite ?? 0, passes, targetColorBytes, skinnedVertices, shadowVertices,
+        shadowTriangles, shadowCalls, shadowPixels: shadowCalls ? shadowPixels : 0, textures: info.memory.textures,
         textureMiB: round([...sizes.values()].reduce((a, b) => a + b, 0) / 1048576),
         programs: info.programs.length, calls: info.render.calls, triangles: info.render.triangles }
     },
