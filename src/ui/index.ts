@@ -689,7 +689,8 @@ export function createUI(root: HTMLElement, host: PhoneHost): UI & { phones: Ret
     const h = key === 'ArrowLeft' || key === 'ArrowRight',
       d = key === 'ArrowLeft' || key === 'ArrowUp' || key === 'prev' ? -1 : 1
     if ((page === 'fighter' || page === 'rival') && FIGHTER_ORDER.includes(id as FighterId) && (key === 'ArrowUp' || key === 'ArrowDown')) {
-      const next = FIGHTER_ORDER[FIGHTER_ORDER.indexOf(id as FighterId) + 3 * d]
+      const columns = Math.ceil(FIGHTER_ORDER.length / 2)
+      const next = FIGHTER_ORDER[FIGHTER_ORDER.indexOf(id as FighterId) + columns * d]
       if (next) act(next)
       else focus(d > 0 ? 'go' : 'back')
       return true
