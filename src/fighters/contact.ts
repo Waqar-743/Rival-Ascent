@@ -108,6 +108,7 @@ export function contactProbe(root: T.Group, mesh: T.SkinnedMesh, pose: T.Vector4
   const prepare = () => surface ??= probes(mesh, pose, palette)
   surfaces.set(root, prepare)
   const seam = new T.Vector3(), shift = new T.Vector3()
+  const bounds = [new T.Box3(), new T.Box3()]
   function align(rival: FighterView, part: string, side: number, retreat: number) {
     const self = prepare(), other = surfaces.get(rival.root)!()
     local.copy(root.matrixWorld).invert()
@@ -115,9 +116,10 @@ export function contactProbe(root: T.Group, mesh: T.SkinnedMesh, pose: T.Vector4
     box.makeEmpty()
     for (let s = -1; s <= 1; s += 2) {
       if (side && s !== side) continue
-      const samples = self.parts[part + s]
+      const samples = self.parts[part + s], extent = bounds[s < 0 ? 0 : 1].makeEmpty()
       self.posePoints(samples)
-      for (let i = 0; i < samples.length; i++) box.expandByPoint(samples[i].p)
+      for (let i = 0; i < samples.length; i++) extent.expandByPoint(samples[i].p)
+      box.union(extent)
     }
     box.expandByScalar(.15)
     other.update(local)
@@ -128,8 +130,7 @@ export function contactProbe(root: T.Group, mesh: T.SkinnedMesh, pose: T.Vector4
     for (let s = -1; s <= 1; s += 2) {
       if (side && s !== side) continue
       const samples = self.parts[part + s]
-      box.makeEmpty()
-      for (let i = 0; i < samples.length; i++) box.expandByPoint(samples[i].p)
+      box.copy(bounds[s < 0 ? 0 : 1])
       const front = box.max.z
       box.expandByScalar(.15)
       for (let j = 0; j < count; j++) {
