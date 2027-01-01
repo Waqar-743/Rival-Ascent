@@ -14,16 +14,31 @@ interface GameStage extends Stage {
 }
 
 export function createStage(canvas: HTMLCanvasElement, initial: Parameters<Stage['setQuality']>[0] = 'auto'): GameStage {
-  const renderer = new T.WebGLRenderer({ canvas, powerPreference: 'high-performance', antialias: false, stencil: false, preserveDrawingBuffer: false })
+  // The GPU name is only available after WebGL has fixed the sample count.
+  // Reuse the last classification instead of opening a second context. Leave
+  // the emergency rung and full-quality finishing quad single-sampled.
+  const forced = testTier(location.hash)
+  const hint = 'rival-ascent:picture:hardware'
+  let antialias = forced === 1 && initial !== 'high'
+  if (forced === undefined && phone && initial !== 'high') {
+    try {
+      antialias = localStorage.getItem(hint) === '1' &&
+        (initial !== 'auto' || localStorage.getItem('rival-ascent:picture:lite1') !== '-1')
+    } catch { /* storage blocked */ }
+  }
+  const renderer = new T.WebGLRenderer({ canvas, powerPreference: 'high-performance', antialias, stencil: false, preserveDrawingBuffer: false })
   const gl = renderer.getContext() as WebGL2RenderingContext
   const unusedDepth = [gl.DEPTH_ATTACHMENT]
   const debug = gl.getExtension('WEBGL_debug_renderer_info')
   meter.gpu = gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER)
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(38, 1, 0.055, 240)
-  const forced = testTier(location.hash)
   const hardware = forced ?? phoneTier(phone, meter.gpu, navigator.hardwareConcurrency,
     (navigator as Navigator & { deviceMemory?: number }).deviceMemory)
+  if (phone && forced === undefined) {
+    try { if (localStorage.getItem(hint) !== String(hardware)) localStorage.setItem(hint, String(hardware)) }
+    catch { /* storage blocked */ }
+  }
   let lite: Lite = hardware
   scene.userData.lite = lite
   renderer.info.autoReset = false
