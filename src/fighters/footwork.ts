@@ -160,7 +160,7 @@ export class Footwork {
     const reach = hypot(support.x - x, support.z - z)
     const urgent = walking && this.stepping && support.progress === 1 && behind > .1
       ? Math.max(ease(behind, .22, .39), ease(reach, .33, .49)) : 0
-    const step = dt / (walking ? interval : .19) * (1 + urgent * .65 * (1 - this.run))
+    const step = dt / (walking ? interval : .19) * (1 + urgent * .65 * (1 - this.run) * (1 - ease(dz, .72, .95)))
     // Keep contact travel within leg reach. At higher speeds the extra
     // stride comes from more time in flight, not reaching out farther.
     const flight = running * clamp(1 - .72 / (speed * interval || 1), .26, .58)

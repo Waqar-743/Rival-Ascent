@@ -110,24 +110,44 @@ export class Limb extends Chain {
   private upperPose = new T.Quaternion()
   private lowerPose = new T.Quaternion()
   private tipPose = new T.Quaternion()
+  private sampled = false
+  reset() {
+    this.previous.set(0, 0, 0)
+    this.sampled = false
+  }
   // Smooth in model space so a turn in the trunk doesn't get amplified
   // at the end of the chain. A planted foot and the impact use zero lag.
-  smooth(weight: number) {
+  smooth(weight: number, maxTurn = 0) {
     const { upper, lower, tip } = this
     high.setFromRotationMatrix(upper.matrixWorld)
     low.setFromRotationMatrix(lower.matrixWorld)
-    held.setFromRotationMatrix(tip.matrixWorld)
+    if (!this.arm) held.setFromRotationMatrix(tip.matrixWorld)
+    if (maxTurn && this.sampled) {
+      const dot = Math.min(Math.abs(high.dot(this.upperPose)), Math.abs(low.dot(this.lowerPose)))
+      if (dot < Math.cos(maxTurn * .5)) weight = Math.max(weight, 1 - maxTurn / (2 * Math.acos(dot)))
+    }
+    this.sampled = true
     if (weight) {
       high.slerp(this.upperPose,weight)
       low.slerp(this.lowerPose,weight)
+      // Interpolating two model-space turns can fold the arm farther
+      // than either endpoint. Rotate the forearm back to its stop.
+      if (this.arm) {
+        E.copy(this.along).applyQuaternion(high)
+        W.copy(this.below).applyQuaternion(low)
+        if (E.dot(W) < elbowCos) {
+          n.crossVectors(E, W).normalize()
+          S.copy(E).applyAxisAngle(n, ELBOW)
+          low.premultiply(step.setFromUnitVectors(W, S))
+        }
+      }
       upper.quaternion.setFromRotationMatrix(upper.parent!.matrixWorld).invert().multiply(high)
       lower.quaternion.copy(high).invert().multiply(low)
       if (!this.arm) tip.quaternion.copy(low).invert().multiply(held.slerp(this.tipPose,weight))
-      upper.updateMatrixWorld(true)
     }
     this.upperPose.copy(high)
     this.lowerPose.copy(low)
-    this.tipPose.copy(held)
+    if (!this.arm) this.tipPose.copy(held)
   }
   /** Middle of the fist, or the ankle. */
   end(out: T.Vector3) {

@@ -105,6 +105,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small
     last = ''
     holdCloth = false
     steps.active = false
+    for (const { arm, leg } of sides) { arm.reset(); leg.reset() }
     prepareContact(root)
   }
   const { setFlash, setVeil } = look
@@ -212,7 +213,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small
     root.updateMatrixWorld(true)
   }
   const stanceBlend = .124
-  let switchingGuard = false, damping = 0
+  let switchingGuard = false, damping = 0, armTurn = 0
   let opponent: FighterView | undefined, reach = 0, retreat = 0, side = 0, part = ''
   function begin(key: string | number, clip: number | string, u: number, dt: number, state?: FighterState, other?: FighterState | null) {
     reach = damping = 0
@@ -228,6 +229,10 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small
     }
     clock += dt
     age += dt
+    // Limit the change of bend plane when a pumping hand passes close
+    // to the shoulder. Release well before the recorded contact.
+    armTurn = key === 'free' ? dt * 21 :
+      state?.attack?.move === 'dash' && u < state.attack.hit * .55 ? dt * 29 : 0
     // Smooth the wind-up without delaying the strike.
     if (state?.attack && other && opponent) {
       anticipate(state, other, opponent, clip)
@@ -284,7 +289,7 @@ export async function loadFighter(id: FighterId, opts?: { variant?: 0 | 1; small
       leg.stabilize(dt)
       arm.stabilize(dt)
       leg.smooth(damping * ease(point(leg.tip,v).y,sole+.026,sole+.14))
-      arm.smooth(damping)
+      arm.smooth(damping, armTurn)
     }
     root.updateMatrixWorld(true)
     for (const s of strips) s.update(dt, halfCloth && holdCloth)
